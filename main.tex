@@ -1,0 +1,149 @@
+% Huvuddokument i Overleaf. Bygg med pdfLaTeX och BibTeX.
+% Journal-läget följer den bifogade bare_jrnl-mallen. Exempelbiografierna
+% och mallens påhittade tidskriftsnummer hör inte till kursrapporten.
+\documentclass[journal]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[swedish]{babel}
+\usepackage{amsmath,booktabs,graphicx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\urlstyle{same}
+\renewcommand{\abstractname}{Sammanfattning}
+\renewcommand{\IEEEkeywordsname}{Nyckelord}
+\graphicspath{{figures/}}
+% Alla experimentmått i löptext gäller körningen i paketets results-katalog.
+\begin{document}
+\title{Kan medianen skydda ett federerat intrångslarm?\\En experimentstudie av märkningsfel i 5G-NIDD}
+\author{Subhi Alloush och Bilal Abdul}
+\maketitle
+
+\begin{abstract}
+Ett federerat larm lär sig från flera deltagares lokala trafik. Om några deltagare tränar på felmärkta flöden kan larmet missa intrång eller störa driften med falsklarm. På 5G-NIDD jämförs här ett viktat medelvärde (FedAvg) med en koordinatvis median. Tio simulerade klienter tränade på data från den första basstationen. Sluttestet använde den andra basstationen. Slumpfel och en systematisk radförskjutning jämfördes med rena etiketter i 35 körningar med fem parade slumpfrön. På 60\,000 testflöden nådde båda federerade metoderna omkring 42,2\,\% F1. Medianens genomsnittliga F1-försprång vid slumpfel var 0,022 procentenheter. Vid radförskjutning var dess F1 i stället 0,008 procentenheter lägre. Ingen av huvudkörningarna upptäckte något av de 34\,814 UDP-floodflödena i testet. Slutsatserna gäller de två modellerade märkningsfelen. Avsiktlig förgiftning behandlas med stöd av tidigare forskning.
+\end{abstract}
+\begin{IEEEkeywords}
+federerad inlärning, intrångsdetektering, 5G-NIDD, datakvalitet, robust aggregering
+\end{IEEEkeywords}
+
+\section{Inledning}
+Ett intrångslarm som tränas på trafik från flera nät kan utnyttja erfarenheter som en enskild operatör saknar. Federerad inlärning gör det möjligt att dela modelluppdateringar medan råtrafiken stannar hos respektive deltagare \cite{mcmahan2017}. Samtidigt behöver den mottagande servern väga samman bidrag från deltagare med olika trafik och olika kvalitet på sina etiketter. En ovanlig uppdatering kan spegla en viktig lokal attacktyp, ett fel i databehandlingen eller ett avsiktligt försök att påverka träningen.
+
+Projektidén tog upp avsiktlig dataförgiftning, brus och skydd av aggregeringen. Den praktiska studien besvarar två avgränsade frågor. (1) Hur förändras upptäcktsgrad, falsklarm och F1 när lika många etikettfel är slumpmässigt spridda respektive uppstår genom att facit hamnar en rad ur fas? (2) Vilken förändring ger medianen jämfört med FedAvg i dessa fall och vid rena etiketter? Avsiktlig manipulation och identifiering av illasinnade klienter kräver annan evidens. För den delen används en publicerad studie på samma dataset \cite{shield2025}.
+
+\section{Tidigare forskning}
+Arvidsson m.fl.\ studerade intrångsdetektering på NSL-KDD med två modeller som tränades centralt eller federerat, antingen i förväg eller löpande i en dataström \cite{arvidsson2024}. Deras modell SFLEDS uppnådde omkring 90\,\% rätt totalt vid federerad onlineinlärning. Den bästa SFLEDS-varianten missade 3,1\,\% av intrången och gav larm för 17,6\,\% av den normala trafiken. Motsvarande siffror för bästa Gaussian Naive Bayes var 16,5 och 9,8\,\%. Modellerna prioriterade alltså olika mellan missade intrång och falsklarm. Författarna efterlyste studier av hur uppdateringar kan kombineras när klienternas data skiljer sig åt.
+
+Vi använder deras idé om en central referens, en lokal simulering och gemensamma utvärderingsmått. Här tränas en binär modell i fasta rundor på sparade 5G-flöden. Valet av datamängd, modell och testförfarande gör artikelns procenttal till bakgrund för tolkning. Den empiriska referensen i denna rapport är vår egen körning på samma 5G-data.
+
+Siriwardhana m.fl.\ studerade avsiktlig förgiftning av hierarkisk federerad träning på bland annat 5G-NIDD. Deras skydd SHIELD höll andelen riktade felklassningar nära noll i scenarierna i deras figur~19(b) \cite{shield2025}. Där avser andelen utvalda testexempel som tilldelas en viss felaktig målklass. Författarna rapporterade också att skyddets utfall berodde på hur data fördelades mellan deltagarna. Deras försök med 250 klienter och flera klasser ger stöd för att utvärdera skydd med varierande klientdata. Vår binära modell, koordinatvisa median och test av oavsiktliga fel behöver utvärderas på egna villkor.
+
+\section{Data och försöksupplägg}
+\subsection{Två basstationer, ett gemensamt testnät}
+5G-NIDD innehåller inspelad normal trafik och åtta typer av angrepp i ett 5G-testnät i Uleåborg \cite{nidddata,nidd2025}. En rad i \texttt{Combined.csv} beskriver ett trafikflöde. Enligt datasetets README har inspelade paket omvandlats till Argus-flöden och sedan tabellrader. Filen från det officiella arkivet matchade användarens lokala CSV bit för bit enligt SHA-256. Totalt innehöll den 1\,215\,890 rader. De första 728\,316 kom från basstation 1 och de övriga 487\,574 från basstation 2. Ordningen kontrollerades mot de separata stationsfilerna.
+
+Exportens index återställdes vid stationsgränsen. Återställningar av fältet \texttt{Offset} avgränsade tio inspelningsdelar per station. För varje del av station 1 delades radföljden i 20 block. Block 3, 8, 13 och 18 hölls undan för validering. En buffert om högst 128 grannrader på vardera sidan av valideringsblocken uteslöt sammanlagt 7\,232 rader. Station 2 reserverades i sin helhet för sluttest. För att hålla träningsbudgeten hanterbar drogs fasta stickprov utan återläggning (tabell~\ref{tab:data}). Det var ett stationsbyte inom ett gemensamt testnät. Valideringen delade inspelningsdelar med träningen.
+
+\begin{table}[!t]\centering
+\caption{Underlag efter urval. Ett exempel är ett trafikflöde.}\label{tab:data}
+\begin{tabular}{lrrrr}\toprule
+Del & Station & Normala & Angrepp & Totalt\\\midrule
+Träning & 1 & 45\,392 & 34\,608 & 80\,000\\
+Validering & 1 & 10\,711 & 9\,289 & 20\,000\\
+Test & 2 & 8\,656 & 51\,344 & 60\,000\\\bottomrule
+\end{tabular}\end{table}
+
+En kontroll av de ursprungliga radvärdena, bortsett från exportindex, hittade noll exakta dubletter inom respektive inspelningsdel. En tillåten lista valde 16 numeriska flödesmått för exempelvis varaktighet, paketantal, byte, hastighet och tidsfördröjning. Protokoll kodades med sju observerade kategorier och en kategori för andra värden. Etikett, attacktyp, verktyg, index och filposition ingick aldrig i modellens 24 indata. De valda numeriska fälten innehöll inga negativa, saknade eller oändliga värden. Förbehandlingen tog logaritmen $\log(1+x)$ och standardiserade därefter med träningsurvalets medelvärde och standardavvikelse. Skalningen skattades gemensamt för de simulerade klienterna.
+
+De 80\,000 träningsraderna fördelades på tio klienter med olika urvalssannolikheter för normal trafik och angrepp. Andelen angrepp varierade från 20,5 till 69,4\,\% (figur~\ref{fig:clients}). Varje träningsrad tillhörde exakt en klient. Större klientnummer fick i genomsnitt högre andel angrepp. Klienterna motsvarar simulerade delmängder och stationsnumren betecknar den fysiska datakällan.
+
+\subsection{En binär modell med fast träningsbudget}
+Modellen fick enbart svara \emph{intrång} eller \emph{normal trafik}. Ett litet neuralt nät hade ett dolt lager med 16 ReLU-enheter och en utgång med logistisk sannolikhet. Ett larm utlöstes vid 0,5. Kod i NumPy och SciPy beräknade gradienterna för binär korsentropi. Det gav samma träningskod för centrala och lokala modeller. Varje körning använde 12 rundor, lärhastighet 0,04 och minigrupper om högst 128 rader. Den gemensamma budgeten var cirka 32\,768 dragna flöden per runda. Dragningen var proportionell mot klientstorlek, utan återläggning inom rundan. Flöden kunde återkomma senare.
+
+Den centrala referensen fick samma dragna rader som de federerade modellerna men kunde blanda dem och uppdatera en modell efter varje minigrupp. Vid federerad träning började klienterna från samma globala vikter, tog lokala träningssteg och skickade sina vikter till servern. Skillnader mot den centrala modellen omfattar också denna skillnad i träningstakt.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\linewidth]{client_distribution.pdf}
+\caption{Simulerade deltagare vid station 1. Höjden är antal träningsflöden och färgen delar upp dem i normal trafik och angrepp.}\label{fig:clients}
+\end{figure}
+
+\subsection{Två sätt att förena uppdateringar}
+Låt $w_{kj}$ vara klient $k$:s lokala vikt för parameter $j$, $n_k$ antalet träningsrader hos klienten och $n=\sum_k n_k$. Servern använde
+\begin{align}
+ w^{\mathrm{avg}}_j &= \sum_{k=1}^{10} (n_k/n) w_{kj}, \\
+ w^{\mathrm{med}}_j &= \operatorname{median}_{k=1,\ldots,10}\, w_{kj}.
+\end{align}
+FedAvg tar hänsyn till hur många exempel varje klient har \cite{mcmahan2017}. För tio klienter är medianen medelvärdet av det femte och sjätte sorterade värdet. Den begränsar inflytandet från enstaka extrema koordinater \cite{yin2018}. Samtidigt kan en klient som ser sällsynt men relevant trafik få mindre genomslag. En statistisk gräns för en robust metod är beroende av sina antaganden och behöver prövas på den faktiska klientfördelningen.
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=.91\linewidth]{kurvor.pdf}
+\caption{Validerings-F1 på station 1 över tolv rundor. Linjer visar medel, fälten spänner mellan minsta och största värde bland fem frön. Kurvorna följer varandra nära.}\label{fig:val}
+\end{figure*}
+
+\subsection{Tre datavillkor och fem parade upprepningar}
+Vid \emph{rena data} användes datasetets ursprungliga facit. Vid \emph{radförskjutning} modellerades ett synkroniseringsfel mellan mättabell och facit inom lokala leveranser på två förvalda klienter. Vid \emph{slumpfel} placerades exakt samma antal fel slumpmässigt inom respektive klient och ursprungsklass. Villkoren hade därmed samma totala antal fel och samma klassbalans. Klient 1 och 7 (numrerade från noll) fick 224 respektive 234 felmärkta rader i båda fallen, totalt 458 av 80\,000 eller 0,57\,\%. Inom de två berörda klienterna motsvarade det 2,81\,\%. Validerings- och testetiketterna behölls i alla fall.
+
+Två aggregeringsregler gånger tre datavillkor gav sex federerade konfigurationer. En central referens med rena data gav den sjunde. Varje konfiguration kördes med fröna 11, 29, 47, 71 och 97. Inom ett frö delades startvikter och rundornas stickprov mellan metoderna. Dataurval, klientindelning och felmönster var fasta mellan fröna. Valideringskurvorna visar träningsförloppet. Slutmodellen bedömdes efter den i förväg bestämda tolfte rundan.
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=\linewidth]{attacktyper.pdf}
+\caption{Andel upptäckta angreppsflöden per typ i procent. Siffran inom parentes är antalet testflöden av typen. Samma trafik bedömdes i alla sju försöksfallen.}\label{fig:types}
+\end{figure*}
+
+\subsection{Mått och jämförelser}
+$TP$ och $FN$ är hittade och missade intrång. $FP$ och $TN$ är normala flöden som utlöste respektive slapp larm. Upptäcktsgrad (recall) är $TP/(TP+FN)$, falsklarmsandel är $FP/(FP+TN)$ och F1 för angrepp är $2TP/(2TP+FP+FN)$. Vid uppdelning på attacktyp betyder upptäckt att modellen larmade för flödet. Vi redovisar medel över de fem körningarna och observerad spridning. Metodskillnader räknas inom samma frö. För att bedöma robusthet jämförs också varje metod med dess eget rena utgångsläge. Ett positivt metodgap i F1 och en liten förlust vid märkningsfel besvarar olika frågor.
+
+\section{Resultat}
+\begin{table}[!t]\centering
+\caption{Sluttest vid station 2. Procent, medel av fem frön.}\label{tab:ut}
+\small\input{results/tabell_ut.tex}\end{table}
+Den centrala modellen gav 46,0\,\% F1 på rena data mot 42,2\,\% för båda federerade reglerna (tabell~\ref{tab:ut}). Den upptäckte i genomsnitt 30,1\,\% av angreppen och gav larm för 3,4\,\% av de normala flödena. Med FedAvg var motsvarande tal 27,1 och 6,1\,\%, med median 27,0 och 5,8\,\%. För FedAvg steg genomsnittligt F1 på valideringen från 44,5 till 62,6\,\% mellan runda 1 och 12 (figur~\ref{fig:val}), medan F1 på sluttestet efter runda 12 låg på 42,2\,\%.
+
+\subsection{Hur mycket betydde märkningsfelen?}
+F1 ändrades med $-0{,}019$ procentenheter för FedAvg och $+0{,}004$ för medianen vid slumpfel jämfört med respektive regel på rena data. Vid radförskjutning var ändringarna $+0{,}009$ och $+0{,}001$. Att en liten ändring råkar vara positiv innebär att slutklassningen av några flöden förbättrades i denna körserie. Skillnaden i F1 mellan radförskjutning och slumpfel var i genomsnitt $+0{,}028$ procentenheter för FedAvg och $-0{,}003$ för medianen.
+
+Figur~\ref{fig:pairs} visar de fem parade jämförelserna. Vid slumpfel var medianens genomsnittliga F1-försprång 0,022 procentenheter. Vid radförskjutning var skillnaden $-0{,}008$. På rena data sträckte sig det frövisa F1-värdet för FedAvg från 38,8 till 45,9\,\%. Spridningen mellan viktstarter och stickprov var alltså mycket större än de genomsnittliga parade metodskillnaderna. Medianen minskade den genomsnittliga falsklarmsandelen med 0,18 procentenheter vid slumpfel och 0,29 vid radförskjutning. Huvudmönstret var liten rörelse i F1 och något färre falsklarm med medianen.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=\linewidth]{parskillnader.pdf}
+\caption{Parade skillnader på station 2. Varje punkt motsvarar en jämförelse inom ett frö. Positivt F1 gynnar medianen. Negativ skillnad för falsklarm betyder färre falsklarm med medianen.}\label{fig:pairs}
+\end{figure}
+
+\subsection{Vilka angrepp missades?}
+På rena data upptäckte FedAvg i genomsnitt 99,8\,\% av 7\,895 HTTP-floodflöden och 99,5\,\% av 4\,567 långsamma DoS-flöden. Samtidigt missade samtliga 35 huvudkörningar alla 34\,814 UDP-floodflöden. Dessa utgjorde 67,8\,\% av angreppen i sluttestet. Även ett larm som därefter hade upptäckt alla övriga angrepp skulle bara ha uppnått 32,2\,\% total recall. För mindre trafiktyper spelade fröet stor roll. För ICMP-flood med 70 exempel varierade FedAvg på rena data mellan 0 och 100\,\% upptäckt.  Figur~\ref{fig:types} visar upptäcktsgraden för samtliga typer. För varje typ beräknade vi även F1 på den aktuella angreppstypen tillsammans med alla 8\,656 normala testflöden. Övriga angrepp uteslöts ur den beräkningen. För FedAvg på rena data blev detta F1 exempelvis 96,7\,\% för HTTP-flood, 94,3\,\% för långsam DoS och 0\,\% för UDP-flood. Värdet påverkas av hur stor respektive undergrupp är. Alla räkneverk finns i \texttt{by\_type.csv}.
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=\linewidth]{larmvarde.pdf}
+\caption{Beräknad andel befogade larm som funktion av antagen angreppsförekomst. Linjer visar medel och fälten spann över frön, givet oförändrad upptäcktsgrad och falsklarmsandel för varje körning. Horisontell axel är logaritmisk.}\label{fig:drift}
+\end{figure*}
+
+\subsection{Efteranalys av modell och datamönster}
+Av 60\,000 testflöden hade 36\,711 exakt samma 24 modellindata som minst en träningsrad. För FedAvg på rena data var genomsnittlig recall 3,2\,\% på dessa återkommande mönster och 62,0\,\% på de övriga 23\,289. Delgrupperna har olika sammansättning. Ett lika värde på de valda indata berättar inte om två flöden hör till samma händelse. Bland träningsraderna tillhörde 24\,975 ett mönster med både normala och angreppsmärkta exempel. Sådana fall ger samma modellpoäng även när facit skiljer sig.
+
+Som kontroll efter huvudanalysen tränades en central modell med gradientförstärkta beslutsträd på samma 80\,000 rena träningsrader och samma 24 indata. Hundra iterationer, högst 31 löv per träd och en fast inställning gav på sluttestet 30,3\,\% recall, 1,1\,\% falsklarm och 46,4\,\% F1. En regel som alltid larmar gav däremot 92,2\,\% F1 och 100\,\% falsklarm, eftersom 85,6\,\% av testflödena var angrepp. I det här urvalet kan F1 för angrepp således bli högt med ett praktiskt oanvändbart larm.
+
+\section{Diskussion}
+De två mekanismerna för märkningsfel ändrade en liten del av träningsmängden. En orsak till det låga antalet ändringar vid radförskjutning är att efterföljande rader ofta hade samma etikett. Vid denna felmängd var skillnaden mellan aggregeringsreglerna liten jämfört med skillnader mellan trafiktyper. Testets svårigheter fanns redan innan etiketter stördes. För att förstå larmets begränsningar är uppdelningen per trafiktyp därför minst lika viktig som jämförelsen mellan skydden.
+
+\subsection{Räckvidd och osäkerhet}
+Fem frön ger fem variationer av modellstart och stickprov på samma data. De är inte fem oberoende nätmätningar. De två berörda klienterna, ett felmönster, en tröskel, modellens kapacitet och antalet rundor var fasta. Effekter av annan felmängd eller andra kundmiljöer kräver nya försök. Underlaget medger ingen slutsats om likvärdighet mellan skydden i allmänhet.
+
+Stationerna ingår i samma testnät. Inspelningsförhållanden, andelen angrepp och fördelningen av attacktyper kan alla bidra till skillnaden mellan validering och sluttest. Resultaten isolerar ingen enskild orsak. Simuleringen använder gemensam förbehandling, alla tio klienter i varje runda och lokal beräkning på en dator. Fördröjning, bortfall, integritetsskydd för uppdateringar och kostnad att överföra modeller återstår att mäta i drift.
+
+De lokala felen skapades genom två kända datakvalitetsmekanismer. Avsiktlig förgiftning innebär att någon försöker styra modellens beteende \cite{nist2025}. Attackframgång för en sådan aktör saknar därför en empirisk nämnare i vårt försök. Att utse en illasinnad klient utifrån våra resultat skulle tillskriva datan en avsikt som vi aldrig observerade.
+
+\subsection{Vad behöver en operatör veta?}
+I drift är det centralt hur många larm en människa behöver granska. Andelen verkliga angrepp kan ändras över tid och vara betydligt lägre än i en experimentfil. Givet förekomsten $p$, upptäcktsgraden $r$ och falsklarmsandelen $f$ blir den förväntade andelen befogade larm
+\begin{equation}
+ P(\mathrm{angrepp}\mid\mathrm{larm})=\frac{pr}{pr+(1-p)f}.
+\end{equation}
+Som räkneexempel, anta att 1\,\% av 10\,000 flöden är angrepp och att de uppmätta villkorliga larmfrekvenserna överförs till den miljön. På rena data motsvarar försöket då i genomsnitt cirka 27 befogade larm för båda metoderna, men 603 falsklarm för FedAvg och 577 för medianen. Figur~\ref{fig:drift} visar hur svaret ändras med den antagna förekomsten. Detta är ett scenario. Operatörens verkliga förekomst och fördelning av angrepp behöver mätas innan en prognos kan göras.
+
+ Patrik Teppo lyfter i sin presentation om mobilnät särskilt övervakning av ändrade datamönster under träning och i drift \cite{teppo2024}. Ett nästa försök tillsammans med en operatör skulle kunna mäta larm per tidsenhet, antalet larm som hör till samma händelse och vilka nätmiljöer som saknas i träningen. Det kräver en uppmätt trafikvolym och en uppskattning av hur vanliga verkliga angrepp är.
+
+\section{Slutsats}
+Vid 458 märkningsfel bland 80\,000 träningsflöden gav ingen av aggregeringsreglerna något tydligt och konsekvent övertag i F1. Medianen gav något färre falsklarm i genomsnitt. Betydligt mer avgörande för larmets användbarhet var att den vanligaste angreppstypen i testet missades genomgående. Ett nästa underlag för beslut är upprepade, oberoende stationsinspelningar med uppmätt trafikmix och ett driftkrav på hur många falsklarm som kan hanteras. Resultaten om avsiktlig förgiftning i SHIELD ger en litteraturjämförelse. Medianens skydd mot en avsiktlig angripare i just detta försök är fortsatt en öppen fråga.
+
+% Källposterna finns i references.bib. IEEEtran numrerar dem efter citeringsordning.
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

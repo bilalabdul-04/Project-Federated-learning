@@ -1,0 +1,36 @@
+[
+  {
+    "station": 1,
+    "n": 728316,
+    "first_row_zero_indexed": 0,
+    "tested_columns": [
+      "Label",
+      "Attack Type",
+      "Offset",
+      "Seq",
+      "Dur",
+      "SrcPkts",
+      "DstPkts",
+      "SrcBytes",
+      "DstBytes"
+    ],
+    "matched_all_values": true
+  },
+  {
+    "station": 2,
+    "n": 487574,
+    "first_row_zero_indexed": 728316,
+    "tested_columns": [
+      "Label",
+      "Attack Type",
+      "Offset",
+      "Seq",
+      "Dur",
+      "SrcPkts",
+      "DstPkts",
+      "SrcBytes",
+      "DstBytes"
+    ],
+    "matched_all_values": true
+  }
+]

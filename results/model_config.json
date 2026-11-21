@@ -1,0 +1,43 @@
+{
+  "seeds": [
+    11,
+    29,
+    47,
+    71,
+    97
+  ],
+  "rounds": 12,
+  "hidden_width": 16,
+  "lr": 0.04,
+  "batch": 128,
+  "round_budget": 32768,
+  "threshold": 0.5,
+  "participants": 10,
+  "affected_clients": [
+    1,
+    7
+  ],
+  "block": 64,
+  "quality_seed": 2026,
+  "n_features": 24,
+  "n_train": 80000,
+  "n_val": 20000,
+  "n_test": 60000,
+  "n_mismatched": 458,
+  "round_draws": [
+    3464,
+    3505,
+    3379,
+    3317,
+    3337,
+    3216,
+    3229,
+    3170,
+    3092,
+    3060
+  ],
+  "class_mapping": {
+    "0": "normal",
+    "1": "angrepp"
+  }
+}

@@ -1,0 +1,29 @@
+# Python virtual environment and cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Generated training/test binaries and raw CSVs (keep results/*.csv tracked)
+data/
+*.csv
+!results/*.csv
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# Original local Overleaf export directory
+Overleaf-5G-NIDD/

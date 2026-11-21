@@ -1,0 +1,4 @@
+split,unique_patterns,rows_in_mixed_patterns,minimum_errors_on_partition
+train,37148,24975,7318
+val,9091,6339,3151
+test,26965,1213,2

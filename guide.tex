@@ -1,0 +1,221 @@
+% LÄSGUIDE FÖR OVERLEAF
+% Välj guide.tex som Main document och pdfLaTeX som kompilator.
+% Bilder, resultat och de kommenterade Pythonfilerna följer med projektet.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{swedish.ldf}{\usepackage[swedish]{babel}}{\usepackage{babel}\babelprovide[import,main]{swedish}}
+\usepackage{lmodern,microtype,amsmath,graphicx,booktabs,tabularx,array,enumitem}
+\usepackage[a4paper,top=25mm,bottom=24mm,left=25mm,right=25mm,headheight=14.5pt]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{titlesec,fancyhdr,listingsutf8,tcolorbox}
+\usepackage[hidelinks,unicode]{hyperref}
+\definecolor{ink}{HTML}{15374B}
+\definecolor{teal}{HTML}{08655F}
+\definecolor{mist}{HTML}{E9F3F2}
+\definecolor{muted}{HTML}{465D66}
+\definecolor{linecol}{HTML}{BDCFCF}
+\titleformat{\section}{\color{ink}\sffamily\bfseries\Large}{}{0pt}{}
+\titleformat{\subsection}{\color{teal}\sffamily\bfseries\large}{}{0pt}{}
+\titlespacing*{\section}{0pt}{0pt}{8pt}
+\titlespacing*{\subsection}{0pt}{12pt}{3pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{muted}5G-NIDD \enspace / \enspace Läsguide}
+\fancyhead[R]{\small\sffamily\color{muted}Federerad intrångsdetektering}
+\fancyfoot[R]{\small\sffamily\color{teal}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4.5pt}
+\setlist[itemize]{nosep,leftmargin=1.3em,topsep=3pt,itemsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,topsep=3pt,itemsep=3pt}
+\setcounter{secnumdepth}{0}
+\hypersetup{pdftitle={Att förstå försöket med federerad intrångsdetektering},pdfsubject={Läsguide och reproduktion för Subhi Alloush och Bilal Abdul}}
+% Färgboxar markerar läsarens konkreta tolkningsfrågor.
+\newtcolorbox{insikt}{colback=mist,colframe=teal,arc=1pt,boxrule=.45pt,left=8pt,right=8pt,top=6pt,bottom=6pt}
+\newcommand{\fas}[1]{{\sffamily\bfseries\color{teal}\small #1}\par\vspace{2pt}}
+\newcommand{\bild}[3]{\begin{center}\includegraphics[width=#2\linewidth,height=.40\textheight,keepaspectratio]{figures/#1}\par\small\color{muted}#3\end{center}}
+% Varje kodutdrag läses direkt ur de filer som kördes.
+\lstset{basicstyle=\small\ttfamily,columns=fullflexible,keepspaces=true,showstringspaces=false,breaklines=true,frame=single,rulecolor=\color{linecol},backgroundcolor=\color{mist!47},framesep=5pt,xleftmargin=7pt,xrightmargin=7pt,commentstyle=\color{teal},keywordstyle=\color{ink}\bfseries,inputencoding=utf8/latin1,upquote=true}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\begin{document}
+\fas{Handledning till experimentet}
+{\fontsize{28}{32}\selectfont\sffamily\bfseries\color{ink}Att förstå ett federerat\par intrångslarm}\par
+\vspace{5pt}
+{\large\sffamily För Subhi Alloush och Bilal Abdul}\par
+\vspace{12pt}
+Ett intrångslarm kan lära sig av flera nät samtidigt. Varje deltagare använder sin egen trafik och skickar en uppdatering till en gemensam modell. Men hur väl fungerar larmet när en del av det lokala träningsmaterialet har fel facit? För att besvara frågan följer vi en rad från en inspelning genom uppdelning och träning till det larm som modellen till slut ger.
+\begin{insikt}
+\textbf{Det ni kan redovisa.} Försöket jämför modellens beteende vid två slags fel i datakvaliteten med beteendet vid korrekta etiketter. Vi mäter följderna för samma larm med två olika sätt att sammanföra deltagarnas uppdateringar. Den ursprungliga frågan om avsiktlig dataförgiftning är fortfarande öppen.
+\end{insikt}
+\subsection{Från fråga till mätning}
+\begin{tabularx}{\linewidth}{@{}p{19mm}p{37mm}Y@{}}
+\toprule
+\textbf{Vecka} & \textbf{Steg i planen} & \textbf{Vad ni ska kunna förklara}\\\midrule
+47 & 1. Öppna datan & Vad motsvarar en rad och varifrån kommer facit?\\
+48 & 2. Gör en referens & Vilket material behövs för träning, uppföljning och ett rättvist slutprov?\\
+48 & 3. Dela träningen & Vad beräknar en klient och vad får servern se?\\
+49 & 4. Pröva skyddet & Hur skiljer sig datavillkoren och hur gör vi jämförelsen rättvis?\\
+50 & 5. Mät följderna & Hur många intrång upptäcks och hur ofta blir det falsklarm?\\
+51 & 6. Redovisa & Vad kan en driftorganisation lära av just detta försök?\\\bottomrule
+\end{tabularx}\par
+\vfill
+\small Veckorna anger ordningen i kursens arbetsplan. Kod och text togs fram med Codex. Experimentkedjan kan upprepas med kommandona på s.~\pageref{repro}.\normalsize
+\newpage
+\fas{Vecka 47 och 48 \quad / \quad Steg 1 och 2}
+\section{Från trafikflöde till träningsdata}
+\subsection{Vad innehåller 5G-NIDD?}
+En webbsida eller annan tjänst utbyter många nätverkspaket. Forskarnas verktyg sammanfattade sådan trafik i \emph{flöden}. En rad innehåller mätningar för ett flöde, exempelvis hur länge det varade och hur många byte som registrerades. Datasetets README beskriver kedjan från inspelade paket via flödesverktyget Argus till CSV. \texttt{Combined.csv} samlar trafik från två basstationer i ett 5G-testnät.
+\subsection{Hur skyddar vi slutprovet?}
+Etiketten är det facit modellen ska lära sig att förutsäga. Om den får se attacknamnet som vanlig indata kan den slå upp svaret. Om nästan identisk trafik hamnar i både träning och test kan testet se lättare ut än det skulle vara på en ny inspelning. Under förberedelsen väljer vi därför vilka mätvärden modellen får använda och vilka rader som ska hållas isär.
+Arkivet innehåller 1\,215\,890 flöden. Vi verifierade stationsgränsen mot de två ursprungsfilerna och reserverade station 2 för slutprovet. På station 1 hölls fyra sammanhängande radblock av tjugo per inspelningsdel undan för validering. En buffert på upp till 128 rader skilde blocken åt. Slutligen drogs fasta stickprov om 80\,000 träningsflöden, 20\,000 valideringsflöden och 60\,000 testflöden.
+
+Modellen såg 16 numeriska mått och åtta protokollindikatorer. Index, filposition, attacknamn och attackverktyg låg utanför indatan. De 16 numeriska fälten hade giltiga värden i hela filen. Vi använde $\log(1+x)$ för att dämpa extrema skillnader, och skattade en gemensam skala enbart från träningsrader. Därmed kunde information från slutprovet hållas utanför förbehandlingen.
+\subsection{Tre olika användningar av data}
+\begin{itemize}
+\item \textbf{Träning} ger modellen exempel att lära av.
+\item \textbf{Validering} låter oss följa hur modellen utvecklas under träningen.
+\item \textbf{Test} ger slutresultaten. Samma facit används för alla modeller även när deltagarnas träningsdata innehåller fel.
+\end{itemize}
+\bild{class_distribution.pdf}{.65}{Vågrät axel visar andel av varje datadel. Lägg märke till hur vanligt UDPFlood är i testet.}
+\newpage
+\fas{Vecka 48 \quad / \quad Steg 2 och 3}
+\section{Från en dator till tio klienter}
+I den centrala jämförelsen får en modell träna på det samlade träningsmaterialet. I den federerade träningen får varje \emph{klient} en egen del. Här är en klient en del av simuleringen på datorn. Tio klienter betyder alltså tio simulerade deltagare. De två basstationerna beskriver ursprunget till datan.
+\subsection{Vad lär sig den lilla modellen?}
+Vårt neurala nät har ett dolt lager med 16 enheter. Varje enhet lägger ihop flera mätvärden med olika vikter och släpper igenom positiva resultat (ReLU). Nätets sista steg ger ett larmvärde mellan noll och ett. Gränsen är 0,5. Värdet uttrycker modellens bedömning och ska tolkas försiktigt som sannolikhet i ett annat nät. Pythonbiblioteket NumPy utför matrisberäkningarna.
+   
+Träningen upprepas i tolv rundor. I varje runda används ungefär 32\,768 träningsrader, fördelade i proportion till klientstorlek. Modellen justerar vikterna efter grupper om högst 128 rader med steglängd 0,04. Centralt blandas samma rader över klientgränserna. Ett slumpfrö styr startvikter och stickprov. Fem frön används för att se hur mycket detta ändrar resultaten.
+
+\subsection{Vad händer under en runda?}
+Servern lämnar ut samma startmodell till klienterna. Varje klient beräknar hur modellens tal behöver ändras för att passa den lokala datan bättre. Efter det förenar servern de lokala svaren. Resultatet blir nästa rundas startmodell.
+\begin{itemize}
+\item \textbf{FedAvg.} Servern räknar ut ett medelvärde med större vikt för klienter som bidrog med fler träningsexempel. Ett lokalt extremvärde kan påverka resultatet.
+\item \textbf{Koordinatvis median.} Servern sorterar klienternas värden för varje modellparameter och använder mitten av den sorterade följden. För tio klienter beräknas mittpunkten mellan det femte och det sjätte värdet. Ett ovanligt stort eller litet värde kan då få mindre effekt.
+\end{itemize}
+\begin{insikt}
+\textbf{Varför prova medianen även med korrekt facit?} En avvikande uppdatering kan komma från en klient som har sett andra slags trafik. Om sådana legitima uppdateringar får mindre inflytande kan ett skydd också kosta upptäckta intrång. Körningen med rena etiketter låter oss se den kostnaden.
+\end{insikt}
+\bild{client_distribution.pdf}{.78}{Ordningen 0--9 är simuleringens klientnummer. Andelen angrepp varierar från 20,5 till 69,4 procent. Fördelningen är avsiktligt ojämn för att även ärliga deltagares uppdateringar ska kunna skilja sig.}
+\newpage
+\fas{Vecka 49 \quad / \quad Steg 4}
+\section{Hur prövar vi skyddet?}
+Ett felmärkt exempel är en trafikrad vars träningsetikett inte längre stämmer med datasetets facit. I det första villkoret har alla klienter sina ursprungliga etiketter. I de andra villkoren införs två olika datakvalitetsfel. Modellen och sammanvägningen får inte veta vilka specifika exempel som fått fel.
+\subsection{Ett möjligt registerfel och en matchad jämförelse}
+Anta att en fil med mätvärden och en fil med tillhörande etiketter importeras separat. Om ordningen i den ena förskjuts hamnar facit på fel rader. Här simuleras ett sådant synkroniseringsfel inom grupper om 64 lokala rader. Eftersom två följande etiketter kan vara lika kan registreringen hamna ur fas utan att varje rad faktiskt byter klass.
+
+Klienterna med ID 1 och 7 valdes en gång med ett förutbestämt slumpfrö (2026). I slumpvillkoret fördelas samma mängd observerade etikettfel slumpmässigt över klienternas träningsrader. Antalet ändringar kontrolleras för varje klient och ursprungsklass. Alla körningar använder samma datavillkor och samma fasta testfacit. Jämförelsen handlar därmed om \emph{var} felen hamnar bland mätningarna när felbudgeten är densamma.
+De två klienterna fick 224 respektive 234 fel. Totalt ändrades 458 av 80\,000 etiketter. Resultatet gäller den felmängden. En enda felplacering i två intilliggande tabeller innebär alltså inte automatiskt att alla exempel får fel klass.
+
+\subsection{Sex jämförelser med två olika frågor}
+Läs en rad i tabellen för att fråga hur valet av sammanvägning påverkar larmet under ett visst datavillkor. Läs en kolumn för att fråga vad som händer med samma metod när datakvaliteten ändras.
+\begin{center}
+\begin{tabularx}{.95\linewidth}{@{}Ycc@{}}\toprule
+\textbf{Träningsdata} & \textbf{FedAvg} & \textbf{Median}\\\midrule
+Ursprungliga etiketter & Referens & Kostnad med rena data\\
+Slumpmässiga märkningsfel & Mätning & Mätning\\
+Systematiska märkningsfel & Mätning & Mätning\\\bottomrule
+\end{tabularx}\par
+\end{center}
+\subsection{Vad återstår av den ursprungliga frågan?}
+I projektidén ingick att jämföra avsiktlig förgiftning med dålig datakvalitet. En förskjutning i ett registreringssystem kan påverka ett helt parti exempel på samma sätt. Det räcker för att studera ett systematiskt fel. För att tillskriva felet en avsikt skulle det behövas separat kunskap om hur det uppstod. Benämn resultaten från denna körning som tester av \emph{robusthet mot märkningsfel}. Som separat litteraturjämförelse prövade forskarna bakom \href{https://doi.org/10.1109/TDSC.2024.3472869}{SHIELD, figur 19}, ett skydd mot avsiktlig förgiftning på 5G-NIDD. Deras försök använde en annan modell och en hierarki med flera nivåer av deltagare. Frågor om angriparens framgång får därmed olika underlag i de två studierna.
+\newpage
+\fas{Vecka 50 \quad / \quad Steg 5}
+\section{Läs resultatet som en larmoperatör}\label{reskey}
+Ett \emph{sant positivt} (TP) är ett korrekt larm om ett intrång. Ett \emph{falskt negativt} (FN) är ett missat intrång. Ett \emph{falskt positivt} (FP) är ett falsklarm på vanlig trafik. Ett \emph{sant negativt} (TN) är vanlig trafik som passerar utan larm. Samma fyra tal svarar på olika frågor.
+\par\noindent\begin{tabularx}{\linewidth}{@{}p{29mm}p{32mm}Y@{}}
+\toprule\textbf{Mått} & \textbf{Beräkning} & \textbf{Fråga}\\\midrule
+Recall & $TP/(TP+FN)$ & Hur stor andel av alla faktiska intrång gav larm?\\
+Precision & $TP/(TP+FP)$ & Hur stor andel av alla larm avsåg ett intrång?\\
+Falsklarmsandel & $FP/(FP+TN)$ & Hur stor andel av den vanliga trafiken gav larm?\\
+F1 för intrång & $2TP/(2TP+FP+FN)$ & Hur väl förenas hög precision och hög recall i ett enda tal?\\\bottomrule
+\end{tabularx}\par
+\subsection{Ett tal som ni själva kan kontrollräkna}
+Välj frö 11, rena data och FedAvg i \texttt{metrics.csv}. Modellen larmade korrekt på 12\,529 angrepp. Den missade 38\,815, och gav 679 falsklarm bland 8\,656 normala flöden. Dela 12\,529 med 51\,344 så får ni 24,4\,\% recall i \emph{den körningen}. När vi upprepar med alla fem frön blir medelvärdet 27,1\,\%.
+
+Vid slumpfel var medianens F1 i genomsnitt 0,022 procentenheter högre än FedAvg. Vid radförskjutning låg medianens F1 0,008 procentenheter lägre. Avrundat till en decimal står det 42,2 procent i alla sex federerade fall. CSV-filerna och de parade skillnaderna visar vad som försvinner i avrundningen.
+\bild{utfall.pdf}{.97}{Varje metod bedöms på samma slutprov. Läs både andelen upptäckta intrång och andelen normala flöden som gav larm.}
+\newpage
+\fas{Vecka 50 \quad / \quad Steg 5}
+\section{Vad döljs i medelvärdena?}
+\bild{attacktyper.pdf}{.94}{Uppdelningen visar vilka slags intrång modellen lyckas känna igen som angrepp. Antalet exempel per typ påverkar hur stabil andelen är.}
+Alla 35 huvudkörningar missade testets 34\,814 UDP-floodflöden. De stod för nästan 68 procent av angreppen. Även en modell som hittade vartenda annat angrepp skulle då stanna vid drygt 32 procents total recall. FedAvg med rent facit hittade däremot nästan alla HTTP-floodflöden.
+\bild{kurvor.pdf}{.87}{Valideringen följer modellen över rundorna. Kurvorna använder valideringsdata. Slutresultatet kommer från den fasta tolfte rundan.}
+På rena data steg FedAvgs genomsnittliga F1 vid station 1 från 44,5 till 62,6 procent under träningen. Vid station 2 blev F1 42,2 procent. Att en modell blir bättre på valideringen säger begränsat om hur bra den fungerar på en andra station.
+\newpage
+\fas{Vecka 50 och 51 \quad / \quad Tolkning}
+\section{Skulle larmet fungera på ett företags nät?}
+\subsection{Tre kontroller som ändrar tolkningen}
+\textbf{1. Byt perspektiv från testmängd till drift.} I vårt test är 85,6 procent av flödena angrepp. Ett larm som varnar för precis allt får då 92,2 procent F1 men ger falsklarm för all vanlig trafik. Ett enda mått duger alltså dåligt för ett beslut om drift.
+
+\textbf{2. Byt modell.} Som efteranalys tränade vi en modell av beslutsträd på samma centrala träningsrader. På station 2 hittade den 30,3 procent av intrången och gav falsklarm för 1,1 procent av de normala flödena. Den illustrerar hur metodval kan ändra antalet falsklarm även när upptäcktsgraden är ungefär densamma som för det centrala neurala nätet.
+
+\textbf{3. Undersök om modellen sett samma mätvärden förut.} Av 60\,000 testflöden hade 36\,711 identiska modellindata med minst ett träningsflöde. På dessa fann FedAvg med rena data 3,2 procent av angreppen. Bland övriga fann det 62,0 procent. Olika trafiktyper kan se lika ut med våra utvalda mått, och fördelningen av typer skiljer sig åt mellan grupperna. Siffrorna beskriver grupperna, utan att avgöra varför en viss rad missades.
+
+\bild{larmvarde.pdf}{.95}{Välj 1 procent på den vågräta axeln. Hur många av alla larm skulle då vara befogade, om larmet fortfarande hade samma upptäcktsgrad och falsklarmsandel som i försöket?}
+\begin{insikt}
+I ett räkneexempel med 10\,000 flöden och 1 procent angrepp förväntas cirka 27 riktiga larm. Därutöver ger FedAvg cirka 603 falsklarm och medianen cirka 577 vid ren träning. Ett företag behöver även veta om många sådana flöden hör till samma ärende.
+\end{insikt}
+\newpage
+\fas{Vecka 51 \quad / \quad Steg 6}
+\section{Från studiens resultat till er redovisning}
+Arvidsson, Alawadi, Boldt, Angelsmark och Söderlund jämförde 2024 central och federerad träning för intrångslarm på NSL-KDD. Modellen SFLEDS fick omkring 90 procent korrekta svar när den lärde sig löpande med flera klienter. Gaussian Naive Bayes hade sitt bästa resultat vid central träning i förväg. På s.~118 rapporterar forskarna både missade intrång och falsklarm. För bästa SFLEDS var dessa andelar 3,1 respektive 17,6 procent. Nämnaren är faktiska intrång i den första andelen och vanlig trafik i den andra.
+\subsection{Hur använder ni artikeln i diskussionen?}
+Låna frågan om hur träningen organiseras och idén att granska olika slags fel. Artikeln använde andra modeller, ett annat dataset och även löpande inlärning. Ett avstånd mellan deras och era procentsiffror kan bero på alla tre valen. Bedöm skyddet med \emph{era egna parade jämförelser} på 5G-NIDD. Författarna föreslår på s.~121 att fortsatta studier också granskar hur sammanvägningen påverkar resultatet när klienternas data skiljer sig.
+\subsection{Fyra färdiga bilder med talstöd}
+\begin{enumerate}
+\item \textbf{Vem skyddar larmets inlärning?} Säg ”Arvidsson m.fl. visade att flera datorer kan lära sig tillsammans att upptäcka intrång. Vi undersöker vad som händer om två deltagare har fel i sitt träningsfacit.”
+\item \textbf{Samma data, sex federerade försök.} Visa tabellen från steg 4. Säg ”Vi använde tio simulerade klienter. Båda felvillkoren innehöll 458 fel. Vi jämförde medelvärde och median och sparade den andra basstationen till slutprovet.”
+\item \textbf{Liten skillnad mellan skydden.} Visa figuren på s.~\pageref{reskey}. Säg ”På rena data fann metoderna cirka 27 av 100 angreppsflöden. Medianens F1 låg 0,022 procentenheter högre vid slumpfel och 0,008 lägre vid radförskjutning.”
+\item \textbf{Det vanligaste angreppet gick förbi.} Visa tabellen per attacktyp. Säg ”Alla huvudkörningar missade alla 34\,814 UDP-floodflöden. Vår slutsats gäller märkningsfel på två stationer i ett testnät. För avsiktlig förgiftning redovisar vi vad andra forskare har testat.”
+\end{enumerate}
+\subsection{En konkret fråga till ett företag}
+Ett nät med många normala flöden kan ge en stor arbetskö även när falsklarmsandelen är låg. Om 100\,000 normala flöden bedöms och 1 procent ger larm blir det 1\,000 flödeslarm. En operatör kan samla flera av dessa till ett ärende. Be en tekniker hos exempelvis Ericsson eller Telenor förklara vilken enhet deras arbetsflöde behöver och vilken typ av missade angrepp som väger tyngst. Det ger ett konkret nästa steg, att utvärdera samma skydd med en kostnad som speglar en verklig larmkö.
+\newpage
+\fas{Återskapande}
+\section{Så kör ni hela kedjan igen}\label{repro}
+Öppna projektmappen i en terminal. Python kör själva experimentet lokalt. Overleaf använder de exporterade tabellerna och figurerna för att bygga dokumenten. I Overleaf kan ni välja \texttt{main.tex} för rapporten eller \texttt{guide.tex} och använda pdfLaTeX.
+\begin{lstlisting}[language=bash,basicstyle=\footnotesize\ttfamily]
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python code/prepare.py "/sokvag/till/Combined.csv"
+python code/train.py
+python code/plots.py
+python code/reference.py
+\end{lstlisting}
+Byt exempelvägen mot er egen fil. Kommandona ovan gäller macOS eller Linux med Python 3.12. I PowerShell använder ni \texttt{.venv} genom att köra
+\begin{lstlisting}[basicstyle=\footnotesize\ttfamily]
+.\.venv\Scripts\Activate.ps1
+\end{lstlisting}
+I Overleaf väljer ni \emph{New Project} och sedan \emph{Upload Project}. Ladda upp ZIP-filen och kompilera med pdfLaTeX.
+
+Första skriptet skriver modellens matriser i \texttt{data/}. Det andra skriver resultaten per körning. Det tredje gör tabeller och diagram. Det fjärde jämför huvudmodellen med enkla referenser och kartlägger identiska modellindata. Filen \texttt{model\_config.json} i \texttt{results/} anger de exakta träningsinställningarna.
+
+\subsection{Vilken fil ger svar på vilken fråga?}
+\begin{tabularx}{\linewidth}{@{}p{55mm}Y@{}}\toprule
+\textbf{Kod eller resultat} & \textbf{Slå upp när ni vill förstå}\\\midrule
+\texttt{code/prepare.py} & Hur indata kontrolleras, delas och bearbetas.\\
+\texttt{code/train.py} & Hur klienter och modeller tränas och bedöms.\\
+\texttt{code/reference.py} & Vad ett larm som alltid varnar får för F1 och hur de centralt tränade träden presterar.\\
+\texttt{code/plots.py} & Hur resultaten från enskilda körningar sammanfattas till tabeller och figurer.\\
+\texttt{results/parskillnader.csv} & Hur stor skillnad metodvalet ger i körningar som delar slumpfrö och datavillkor.\\
+\texttt{results/per\_typ\_medel.csv} & Hur ofta modellen varnar för intrång av en viss typ.\\\bottomrule
+\end{tabularx}\par
+\subsection{Spåra ett påstående tillbaka till källan}
+Välj ett testresultat i rapporten. Öppna resultatfilen för varje enskild körning och filtrera till rätt metod och datavillkor. Välj två rader med samma slumpfrö, en för varje metod, och subtrahera värdena. Räkna sedan ut medelvärdet av de parade skillnaderna. Det är vad jämförelsen mellan metoderna sammanfattar. Om värdena uttrycks som andelar blir skillnaden i procentenheter när ni multiplicerar med 100.
+\newpage
+\fas{Kodläsning}
+\section{Följ måttet från modell till figur}
+Börja med den här serverkoden i \texttt{code/train.py}. Variabeln \texttt{values} lägger samma del av modellen från alla klienter ovanpå varandra. Uttrycket \texttt{axis=0} betyder att vi räknar över klienterna. På så sätt blandas vikter som beskriver samma parameter.
+\lstinputlisting[language=Python,firstline=90,lastline=99,basicstyle=\footnotesize\ttfamily]{code/train.py}
+
+En rad i \texttt{metrics.csv} hör till \emph{en} kombination av slumpfrö, metod och datavillkor. Härifrån kommer siffrorna i rapportens resultattabell. I utdraget räknas först de fyra möjliga utfallen av modellens svar, sedan måtten som har dessa utfall i täljare och nämnare.
+\lstinputlisting[language=Python,firstline=132,lastline=138,basicstyle=\footnotesize\ttfamily]{code/train.py}
+
+I \texttt{code/plots.py} skapas den parade jämförelsen genom att koppla ihop rader med samma frö och datavillkor. Tecknet har betydelse. En positiv skillnad i F1 gynnar medianen, medan en negativ skillnad i falsklarmsandel betyder färre falsklarm med medianen.
+\lstinputlisting[language=Python,firstline=106,lastline=111,basicstyle=\footnotesize\ttfamily]{code/plots.py}
+
+\subsection{Källor för vidare läsning}
+Siriwardhana m.fl., \emph{5G-NIDD}, dataset och tillhörande README. Metadata och filer finns via \href{https://doi.org/10.23729/e80ac9df-d9fb-47e7-8d0d-01384a415361}{Fairdata, DOI 10.23729/e80ac9df-d9fb-47e7-8d0d-01384a415361}.
+
+V. Arvidsson, S. Alawadi, M. Boldt, O. Angelsmark och F. Söderlund (2024). \emph{A Novel Approach for Intrusion Detection using Online Federated Learning on Streaming Data}. FMEC, s.~114--121. \href{https://doi.org/10.1109/FMEC62297.2024.10710218}{DOI 10.1109/FMEC62297.2024.10710218}.
+\end{document}
