@@ -9,6 +9,7 @@ __pycache__/
 data/
 *.csv
 !results/*.csv
+!results/sensitivity/*/metrics.csv
 
 # OS and editor metadata
 .DS_Store

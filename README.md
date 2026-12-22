@@ -1,107 +1,87 @@
-# Federated Intrusion Detection on 5G-NIDD (FedAvg vs. Coordinate-Wise Median)
+# Federated Intrusion Detection on 5G-NIDD: Poisoning Attacks and Defenses
 
-Course project by **Subhi Alloush** and **Bilal Abdul** (Blekinge Institute of Technology).
+Course project by **Subhi Alloush** and **Bilal Abdul** (Blekinge Institute of Technology, DV2607).
 
-This repository contains the IEEEtran report and reproducible Python experiment pipeline for a binary intrusion detection study on the **5G-NIDD** dataset. We compare weighted averaging (`FedAvg`) against coordinate-wise `median` aggregation across **10 simulated clients** under three training label conditions:
+This repository contains the IEEEtran report and a reproducible Python pipeline for a binary intrusion detection study on the **5G-NIDD** dataset with **10 simulated clients**. Training and validation use Base Station 1 (`80,000` / `20,000` flows); the final test uses Base Station 2 (`60,000` flows).
 
-- **Clean labels** (`clean`)
-- **Random label errors** (`random`)
-- **1-row label misalignment** (`misalignment`)
+> **Branch `poison-extension`** extends the original study (FedAvg vs. median under accidental label errors). The original clean baselines are reproduced exactly (Central 46.0 % F1, FedAvg 42.2 %, Median 42.2 %). The `main` branch keeps the original version.
 
-Training and validation use traffic flows from **Base Station 1** (`80,000` train / `20,000` validation with gap buffers), while final evaluation runs strictly on **Base Station 2** (`60,000` test flows). The study executes **35 main runs** (2 federated methods × 3 label conditions + 1 central baseline, across 5 paired seeds: `11, 29, 47, 71, 97`), plus a post-hoc reference check (`code/reference.py`).
+## What is new on this branch
 
-> **Note:** `Report.pdf` and inline code comments are written in Swedish. Key findings and reproduction instructions are summarized below in English.
+| | Original version (`main`) | This branch |
+| :--- | :--- | :--- |
+| Label problems | 2 clients, 458 accidental label errors (random / 1-row shift) | **Deliberate attackers**: 1-4 of 10 clients (10-40 %) |
+| Attack | none | **Targeted label flipping**: malicious clients relabel all `HTTPFlood` flows as benign |
+| Control | random errors | Random errors with the **same error budget** (not aimed at one attack type) |
+| Smart attacker | none | **ALIE**-style model poisoning that hides inside the spread of honest updates |
+| Defenses | FedAvg, coordinate-wise median | FedAvg, median, **FLTrust** (cosine trust against a small clean server dataset) |
+| Detecting attackers | none | Per-client similarity scores and detection **AUC** (attackers vs. honest vs. noisy clients) |
+| Main metric | F1, recall, FPR | + **attack success rate (ASR)** = share of `HTTPFlood` flows that slip through |
 
-## Key Results (Base Station 2 Test Set)
+## Key results (Base Station 2, mean ± sd over 5 paired seeds)
 
-### Dataset Split
+ASR = share of `HTTPFlood` test flows classified as benign (0.2 % without attack).
 
-| Partition | Base Station | Benign Flows | Attack Flows | Total |
-| :--- | :---: | ---: | ---: | ---: |
-| Train | 1 | 45,392 | 34,608 | 80,000 |
-| Validation | 1 | 10,711 | 9,289 | 20,000 |
-| Test | 2 | 8,656 | 51,344 | 60,000 |
+| Method | Clean F1 | Clean FPR | Noisy, k=4 | Targeted, k=2 | Targeted, k=4 | ALIE, k=4 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FedAvg | 42.2 ± 3.4 | 6.1 ± 1.1 | 0.9 ± 0.9 | 2.3 ± 2.2 | **11.4 ± 9.2** | 0.5 ± 0.5 |
+| Median | 42.2 ± 3.5 | 5.8 ± 1.2 | 0.6 ± 0.5 | 0.5 ± 0.5 | 1.4 ± 1.2 | 1.6 ± 1.2 |
+| FLTrust | 58.8 ± 16.9 | 7.6 ± 1.3 | 0.2 ± 0.2 | 0.1 ± 0.2 | 0.1 ± 0.2 | 0.2 ± 0.2 |
 
-### Main Evaluation (Mean Across 5 Paired Seeds)
+- **Targeting matters, not the number of errors.** With 4 of 10 clients malicious, FedAvg misses 11.4 % of HTTPFlood; the same number of *random* errors only gives 0.9 %.
+- **Median helps a lot but is not perfect; FLTrust stays at the no-attack level.** The cost of FLTrust is that the server needs a small trusted dataset, and it gave slightly more false alarms (7.6 % vs. 5.8-6.1 %).
+- **The ALIE-style attacker (z = 1) did not break the median on HTTPFlood** (1.6 % ASR, and at most 2.2 % in a sensitivity check with z = 2 and 4), though per-type recall (`figures/attack_types.pdf`) reveals collateral drops on smaller TCP classes under the median (`SYNFlood` 79.9 -> 40.0 %, `SYNScan` 40.0 -> 20.0 %, `TCPConnectScan` 40.2 -> 20.3 %) that FLTrust avoids. Because ALIE uses a fixed rule rather than defence-specific optimisation, this is a lower bound.
+- **Detection:** similarity of a client's update to the server's clean update separated malicious clients from clients with noisy labels (AUC 0.94-1.00). Pairwise similarity between clients exposes colluding (ALIE) attackers (AUC 1.00 for k >= 2).
+- **Caution on FLTrust F1:** its high mean F1 comes from detecting part of `UDPFlood` in 2 of 5 seeds (0, 5, 6, 49, 49 %). It is not a stable improvement. FedAvg and median detect none of `UDPFlood`.
 
-Under both noise conditions, 2 of 10 clients (`Client 1` and `Client 7`) received `458` mislabeled training rows (`0.57%` of all training flows; `2.81%` within the two affected clients) with identical error budgets and class balance.
+See `report/main.tex` for the full discussion and limitations (5 seeds, small model, fixed attacker set, single target type, trusted-data assumption).
 
-| Label Condition | Method | F1 (%) | Recall (%) | False Positive Rate (%) |
-| :--- | :--- | ---: | ---: | ---: |
-| Clean labels | Central (MLP) | **46.0** | **30.1** | **3.4** |
-| Clean labels | FedAvg | 42.2 | 27.1 | 6.1 |
-| Clean labels | Median | 42.2 | 27.0 | 5.8 |
-| Random errors | FedAvg | 42.2 | 27.0 | 6.0 |
-| Random errors | Median | 42.2 | 27.1 | 5.8 |
-| 1-row misalignment | FedAvg | 42.2 | 27.1 | 6.1 |
-| 1-row misalignment | Median | 42.2 | 27.0 | 5.8 |
-
-**Main takeaways:**
-- **Small F1 difference, slightly fewer false alarms with Median:** At `458` mislabeled rows, neither aggregation rule showed a decisive F1 advantage (`+0.022` pp for Median under random noise; `-0.008` pp under misalignment), though Median consistently reduced average false positive rate by `0.18–0.29` pp.
-- **Traffic-type generalization dominated overall recall:** Both federated methods detected **99.8%** of `HTTPFlood` (`7,895` flows) and **99.5–99.7%** of `SlowrateDoS` (`4,567` flows), but all 35 runs missed **100%** of the `34,814` `UDPFlood` flows on Base Station 2 (`67.8%` of all test attacks).
-- **Post-hoc central tree reference:** A central `HistGradientBoostingClassifier` on the same 24 features reached **46.4% F1**, **30.3% recall**, and **1.1% FPR** on Base Station 2.
-
-## Repository Structure
+## Repository structure
 
 ```text
 .
-├── Report.pdf               # Final IEEEtran report (Swedish)
+├── Report.pdf               # Compiled 5-page IEEEtran report (English)
+├── report/                  # LaTeX source (main.tex, references.bib); build with `tectonic main.tex`
+├── figures/                 # Report vector figures (generated by code/prepare.py and code/plots.py)
+├── results/                 # CSV/JSON results (metrics, by_type, client_scores, summaries, sensitivity)
 ├── requirements.txt         # Pinned Python dependencies (CPU, Python 3.12)
-├── LICENSE                  # MIT License
 └── code/
-    ├── prepare.py           # Verifies Combined.csv SHA-256, builds splits & client data
-    ├── train.py             # Runs the 35 federated/central training experiments
-    ├── plots.py             # Aggregates CSV metrics and generates figures & LaTeX table
-    ├── reference.py         # Post-hoc checks (central tree model & simple baselines)
+    ├── prepare.py           # Verifies Combined.csv SHA-256, builds splits and client data
+    ├── train.py             # Runs central + FedAvg / median / FLTrust under all attack scenarios
+    ├── plots.py             # Aggregates results, detection AUC, figures and tables
+    ├── reference.py         # Post-hoc checks (central tree model and simple baselines)
     └── verify_stations.py   # Optional check of base-station boundary vs BTS_1/BTS_2
 ```
 
-## Reproducing the Experiments
+## Reproducing the experiments
 
-### 1. Download the Dataset
+1. Download `Combined.csv` from the official 5G-NIDD archive on Fairdata (<https://doi.org/10.23729/e80ac9df-d9fb-47e7-8d0d-01384a415361>). `prepare.py` verifies its SHA-256 (`fa36f80859585f474504ca69eb951a079b35145537976c86b00aae3aab46ee59`).
+2. Install dependencies (Python 3.12, CPU):
 
-Download `Combined.csv` from the official 5G-NIDD archive on Fairdata:
-- Dataset and user guide: <https://doi.org/10.23729/e80ac9df-d9fb-47e7-8d0d-01384a415361>
+   ```bash
+   python -m venv .venv && source .venv/bin/activate
+   python -m pip install -r requirements.txt
+   ```
 
-`code/prepare.py` verifies that `Combined.csv` matches the published SHA-256 checksum:
+3. Run the pipeline from the repository root (about a minute on a laptop with 5 workers):
 
-```text
-fa36f80859585f474504ca69eb951a079b35145537976c86b00aae3aab46ee59
-```
+   ```bash
+   python code/prepare.py /path/to/Combined.csv
+   python code/train.py --workers 5
+   # sensitivity analysis for the ALIE attacker strength (used by plots.py)
+   python code/train.py --workers 5 --alie-z 2 --results results/sensitivity/alie_z2
+   python code/train.py --workers 5 --alie-z 4 --results results/sensitivity/alie_z4
+   python code/plots.py
+   python code/reference.py   # optional
+   ```
 
-### 2. Install Dependencies (Python 3.12, CPU)
+`train.py` runs 245 runs (5 seeds x [1 central + 16 scenarios x 3 methods]). Validation and test labels are never modified.
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-### 3. Run the Pipeline
-
-Run the scripts in order from the repository root:
-
-```bash
-python code/prepare.py /path/to/Combined.csv
-python code/train.py
-python code/plots.py
-python code/reference.py
-```
-
-`prepare.py` creates `data/model_data.npz` and `data/test_seen_pattern.npy` locally (ignored by git) and writes summary CSVs and PDF figures to `results/` and `figures/`. The subsequent scripts populate `results/` and `figures/` with all evaluation metrics, paired differences, and vector plots.
-
-Optional base-station boundary verification (requires `BTS_1.csv` and `BTS_2.csv` from the Fairdata archive):
-
-```bash
-python code/verify_stations.py /path/to/Combined.csv /path/to/BTS_1.csv /path/to/BTS_2.csv
-```
-
-## Dataset Attribution
+## Dataset attribution
 
 - **Dataset:** 5G-NIDD, Y. Siriwardhana et al., University of Oulu 5G Test Network
-- **Official repository:** <https://doi.org/10.23729/e80ac9df-d9fb-47e7-8d0d-01384a415361>
 - **Dataset paper:** <https://doi.org/10.1109/IEEEDATA.2025.3592888>
-- **Dataset license:** Creative Commons Attribution 4.0 (CC BY 4.0) — <https://creativecommons.org/licenses/by/4.0/>
+- **Dataset license:** Creative Commons Attribution 4.0 (CC BY 4.0)
 
 ## License
 

@@ -1,0 +1,114 @@
+{
+  "seeds": [
+    11,
+    29,
+    47,
+    71,
+    97
+  ],
+  "rounds": 12,
+  "hidden_width": 16,
+  "lr": 0.04,
+  "batch": 128,
+  "round_budget": 32768,
+  "threshold": 0.5,
+  "participants": 10,
+  "methods": [
+    "fedavg",
+    "median",
+    "fltrust"
+  ],
+  "scenarios": [
+    [
+      "clean",
+      0
+    ],
+    [
+      "noisy",
+      1
+    ],
+    [
+      "noisy",
+      2
+    ],
+    [
+      "noisy",
+      3
+    ],
+    [
+      "noisy",
+      4
+    ],
+    [
+      "targeted",
+      1
+    ],
+    [
+      "targeted",
+      2
+    ],
+    [
+      "targeted",
+      3
+    ],
+    [
+      "targeted",
+      4
+    ],
+    [
+      "alie",
+      1
+    ],
+    [
+      "alie",
+      2
+    ],
+    [
+      "alie",
+      3
+    ],
+    [
+      "alie",
+      4
+    ],
+    [
+      "mixed",
+      1
+    ],
+    [
+      "mixed",
+      2
+    ],
+    [
+      "mixed",
+      3
+    ]
+  ],
+  "target_type": "HTTPFlood",
+  "alie_z": 2.0,
+  "root_rows": 1000,
+  "root_epochs": 3,
+  "quality_seed": 2026,
+  "n_features": 24,
+  "n_train": 80000,
+  "n_val": 20000,
+  "n_test": 60000,
+  "n_target_rows_train": 8347,
+  "n_target_rows_test": 7895,
+  "round_draws": [
+    3464,
+    3505,
+    3379,
+    3317,
+    3337,
+    3216,
+    3229,
+    3170,
+    3092,
+    3060
+  ],
+  "class_mapping": {
+    "0": "benign",
+    "1": "attack"
+  }
+}

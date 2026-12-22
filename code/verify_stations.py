@@ -1,4 +1,4 @@
-"""Frivillig kontroll av gränsen mellan basstationerna mot originalens BTS-filer."""
+"""Optional check of the base-station boundary against the separate BTS_1/BTS_2 files."""
 import argparse
 import json
 from pathlib import Path
@@ -6,8 +6,8 @@ import pandas as pd
 
 
 def verify(combined, stations):
-    # Nio gemensamma kolumner kontrolleras i identisk radordning. Detaljer som
-    # skiljer mellan exportformaten (t.ex. exportindex och Flgs) jämförs inte.
+    # Nine shared columns checked in exact row order; format-specific fields
+    # such as export indices and Flgs are omitted.
     columns = ["Label", "Attack Type", "Offset", "Seq", "Dur", "SrcPkts",
                "DstPkts", "SrcBytes", "DstBytes"]
     frame = pd.read_csv(combined, usecols=columns, low_memory=False)[columns]
@@ -23,7 +23,7 @@ def verify(combined, stations):
                          tested_columns=columns, matched_all_values=True))
         start = stop
     if start != len(frame):
-        raise ValueError("Stationsfilerna täcker inte hela den sammanslagna filen.")
+        raise ValueError("The station files do not cover the entire combined file.")
     return rows
 
 
@@ -37,4 +37,4 @@ if __name__ == "__main__":
     out = Path(__file__).resolve().parents[1] / "results/station_validation.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(f"Kontrollerade {sum(r['n'] for r in result)} rader.")
+    print(f"Verified {sum(r['n'] for r in result)} rows.")

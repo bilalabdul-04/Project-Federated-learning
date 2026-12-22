@@ -1,327 +1,302 @@
-"""Sammanställ genomförda körningar och skapa rapportens vektorgrafik.
+"""Summarise the finished runs and create the report's vector figures and tables.
 
-Kör efter prepare.py och train.py: python code/plots.py
-Alla andelar i indata och CSV-utdata ligger mellan noll och ett.
-Figurerna visar procent. Parskillnader visas i procentenheter.
+Run after prepare.py and train.py: python code/plots.py
+All shares in the input and CSV output lie between zero and one. Figures show
+percent. Every number is a mean over the five paired seeds unless stated.
 """
-
+import json
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")  # Ingen bildskärm behövs när rapporten byggs.
+matplotlib.use("Agg")  # no display needed when the report is built
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator, FuncFormatter
 import numpy as np
 import pandas as pd
+from matplotlib.lines import Line2D
+from sklearn.metrics import roc_auc_score
 
 PROJECT = Path(__file__).resolve().parents[1]
 RESULTS = PROJECT / "results"
 FIGURES = PROJECT / "figures"
-CONDITIONS = ("clean", "random", "misalignment")
-METHODS = ("fedavg", "median")
-CONDITION = {"clean": "Rena data", "random": "Slumpfel", "misalignment": "Radförskjutning"}
-METHOD = {"central": "Central", "fedavg": "FedAvg", "median": "Median"}
-COLOR = {"central": "#565B64", "fedavg": "#1B62A0", "median": "#B34A16"}
-MARKER = {"central": "D", "fedavg": "o", "median": "s"}
-RATE = {"f1": "F1 för angrepp", "recall": "Upptäckta angrepp", "fpr": "Falsklarm"}
-KEY = ["seed", "method", "condition"]
-GROUP = ["method", "condition"]
-ORDER = [("central", "clean")] + [(method, cond) for cond in CONDITIONS for method in METHODS]
-
-
-def decimal(number, places=1):
-    """Visa svenska decimaltecken i rapporten, oberoende av operativsystemet."""
-    return f"{number:.{places}f}".replace(".", ",")
+METHODS = ("fedavg", "median", "fltrust")
+METHOD = {"central": "Central", "fedavg": "FedAvg", "median": "Median", "fltrust": "FLTrust"}
+COLOR = {"central": "#565B64", "fedavg": "#1B62A0", "median": "#B34A16", "fltrust": "#2E8B57"}
+MARKER = {"central": "D", "fedavg": "o", "median": "s", "fltrust": "^"}
+CONDITION = {"clean": "Clean", "noisy": "Random label errors (control)",
+             "targeted": "Targeted label flipping", "alie": "Stealthy model poisoning (ALIE)",
+             "mixed": "Attackers + noisy clients"}
+KEY = ["seed", "method", "condition", "k"]
+TARGET = "HTTPFlood"
 
 
 def style():
-    # Små etiketter ska vara läsbara både i tvåspaltsrapport och i en PDF-läsare.
+    # Small labels must stay readable in a two-column report and in a PDF viewer.
     plt.rcParams.update({
         "font.family": "DejaVu Sans", "font.size": 8, "axes.labelsize": 8,
-        "axes.titlesize": 9, "axes.titleweight": "bold", "axes.labelcolor": "#242D37",
+        "axes.titlesize": 8.5, "axes.titleweight": "bold", "axes.labelcolor": "#242D37",
         "xtick.color": "#37414B", "ytick.color": "#37414B", "axes.edgecolor": "#9CA6AE",
         "axes.spines.top": False, "axes.spines.right": False,
         "legend.frameon": False, "pdf.fonttype": 42, "axes.unicode_minus": True,
     })
 
 
-def load():
-    """Kontrollera observationsenheten innan medelvärden och parskillnader tas."""
-    scores = pd.read_csv(RESULTS / "metrics.csv")
-    curves = pd.read_csv(RESULTS / "curves.csv")
-    groups = pd.read_csv(RESULTS / "by_type.csv")
-    seeds = set(scores["seed"])
-    expected = {(seed, method, cond) for seed in seeds for method, cond in ORDER}
-
-    # Varje rad är en körning på ett givet frö; dubbletter skulle ge den extra vikt.
-    if set(scores[KEY].itertuples(index=False, name=None)) != expected or scores.duplicated(KEY).any():
-        raise ValueError("Resultatfilen saknar hela körningar eller innehåller dubbla rader.")
-    if curves.duplicated(KEY + ["round"]).any() or groups.duplicated(KEY + ["attack_type"]).any():
-        raise ValueError("En valideringsrunda eller attacktyp förekommer två gånger i samma körning.")
-    for frame in (curves, groups):
-        if set(frame[KEY].itertuples(index=False, name=None)) != expected:
-            raise ValueError("Innehållet i resultatfilerna beskriver olika försök.")
-
-    # Varje metod ska bedömas på samma antal normala exempel och intrång.
-    positives = scores["tp"] + scores["fn"]
-    negatives = scores["fp"] + scores["tn"]
-    if positives.nunique() != 1 or negatives.nunique() != 1:
-        raise ValueError("Antalet exempel i testmängden varierar mellan körningarna.")
-    if (groups.groupby("attack_type").n.nunique() != 1).any():
-        raise ValueError("Testmängdens sammansättning varierar mellan försök.")
-    observed = groups.groupby(KEY)[["n", "detected"]].sum().sort_index()
-    expected_counts = scores.assign(n=positives, detected=scores.tp).set_index(KEY)[["n", "detected"]]
-    if not observed.equals(expected_counts.sort_index()):
-        raise ValueError("Summering per attacktyp stämmer inte med testets förväxlingsmatris.")
-
-    # Kontrollera att de mått som blir huvudresultat stämmer med grundräkningarna.
-    recomputed = {
-        "f1": 2 * scores.tp / (2 * scores.tp + scores.fp + scores.fn),
-        "recall": scores.tp / positives, "fpr": scores.fp / negatives,
-    }
-    for metric, values in recomputed.items():
-        if not np.allclose(scores[metric], values, rtol=1e-5, atol=1e-7):
-            raise ValueError(f"Kontrollräkningen av {metric} stämmer inte.")
-    return scores, curves, groups
-
-
-def tables(scores, attack_groups):
-    """Separera måtten för en typisk körning från spridningen mellan körningar."""
-    fields = ["accuracy", "precision", "recall", "f1", "fpr"]
-    summary = scores.groupby(GROUP)[fields].agg(["mean", "std", "min", "max"])
-    summary.columns = ["_".join(col) for col in summary.columns]
-    summary = summary.reindex(pd.MultiIndex.from_tuples(ORDER, names=GROUP))
-    summary["n_seeds"] = scores.groupby(GROUP).size()
-    summary.to_csv(RESULTS / "tabell_ut.csv")
-
-    # I den tryckta resultattabellen visas medelvärden i procent; variationen finns i figuren.
-    rows = [r"\begin{tabular}{@{}llrrr@{}}", r"\hline", r"Träningsdata & Metod & F1 & Recall & Falsklarm \\", r"\hline"]
-    for (method, cond), row in summary.iterrows():
-        percentages = [decimal(100 * row[metric + "_mean"]) for metric in RATE]
-        rows.append(" & ".join([CONDITION[cond], METHOD[method], *percentages]) + r" \\")
-    rows.extend([r"\hline", r"\end{tabular}"])
-    (RESULTS / "tabell_ut.tex").write_text("\n".join(rows) + "\n", encoding="utf-8")
-
-    # Dra bort de två metodernas värden INOM samma frö. Båda har då samma förutsättningar.
-    indexed = scores.set_index(KEY)[fields]
-    paired = (indexed.xs("median", level="method") - indexed.xs("fedavg", level="method")) * 100
-    paired.columns = [metric + "_diff_pp" for metric in fields]
-    paired = paired.reset_index().sort_values(["condition", "seed"])
-    paired.to_csv(RESULTS / "parskillnader.csv", index=False)
-
-    # En metod kan ha bäst F1 även innan träningsdata störs. Jämför därför
-    # varje metod med dess EGET rena utgångsläge på exakt samma slumpfrö.
-    cost_rows = []
-    for seed, seed_scores in scores.groupby("seed"):
-        by_scenario = seed_scores.set_index(GROUP)[fields]
-        for method in METHODS:
-            baseline = by_scenario.loc[(method, "clean")]
-            for cond in ("random", "misalignment"):
-                changes = 100 * (by_scenario.loc[(method, cond)] - baseline)
-                cost_rows.append({"seed": seed, "method": method, "condition": cond,
-                                  **{name + "_change_pp": changes[name] for name in fields}})
-    costs = pd.DataFrame(cost_rows)
-    costs.to_csv(RESULTS / "felkostnad.csv", index=False)
-    # Skillnaden mellan metodernas förändringar jämför deras känslighet.
-    indexed_costs = costs.set_index(KEY)
-    protection = indexed_costs.xs("median", level="method") - indexed_costs.xs("fedavg", level="method")
-    protection.rename(columns=lambda col: col.replace("_change_pp", "_diff_in_diff_pp")).to_csv(
-        RESULTS / "robusthet.csv")
-
-    # n för en attacktyp är antalet testexempel EN gång. Samma testmängd återkommer med varje frö.
-    per_type = attack_groups.groupby(GROUP + ["attack_type"], as_index=False).agg(
-        n=("n", "first"), recall_mean=("recall", "mean"),
-        recall_min=("recall", "min"), recall_max=("recall", "max"),
-        n_seeds=("seed", "nunique"),
-    )
-    per_type.to_csv(RESULTS / "per_typ_medel.csv", index=False)
-    return paired, per_type
-
-
-def method_legend(methods):
-    return [Line2D([], [], marker=MARKER[m], color=COLOR[m], lw=1.4,
-                   markersize=4.2, label=METHOD[m]) for m in methods]
-
-
-def percent_ticks(axis):
-    # Använd decimal komma även när Matplotlib själv väljer axelintervall.
-    axis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}".replace(".", ",")))
-
-
 def save(fig, name):
-    fig.savefig(FIGURES / name, facecolor="white", metadata={"Creator": "5G-NIDD projektanalys"})
+    fig.savefig(FIGURES / name, bbox_inches="tight")
     plt.close(fig)
 
 
-def outcome(scores):
-    """Tre paneler gör att F1, upptäckta angrepp och falsklarm får rätt nämnare."""
-    fig, axes = plt.subplots(1, 3, sharey=True, figsize=(7.0, 2.57))
-    fig.subplots_adjust(left=.165, right=.98, top=.77, bottom=.21, wspace=.14)
-    levels = {"clean": 2.35, "random": 1.25, "misalignment": .15}
-    for ax, (metric, title) in zip(axes, RATE.items()):
-        for (method, cond), sample in scores.groupby(GROUP):
-            if method == "central":
-                y = 3.55
-            else:
-                y = levels[cond] + (.14 if method == "fedavg" else -.14)
-            values = 100 * sample[metric]
-            # Streckets ändar är observerade min/max över frön, inte konfidensgränser.
-            ax.plot([values.min(), values.max()], [y, y], color=COLOR[method], lw=1.8)
-            ax.plot([values.min(), values.max()], [y, y], ls="", marker="|", ms=6, color=COLOR[method])
-            ax.plot(values.mean(), y, marker=MARKER[method], ms=4.3, color=COLOR[method])
-        ax.set_title(title, pad=5)
-        ax.set_xlabel("Procent")
-        ax.set_ylim(-.35, 4.05)
-        ax.set_xlim(-2, 102)
-        ax.set_xticks([0, 25, 50, 75, 100])
-        ax.tick_params(length=2, labelsize=7.5)
-        ax.set_axisbelow(True)
-        ax.grid(axis="x", color="#DFE4E8", lw=.6)
-        ax.axhline(2.98, color="#CAD0D5", lw=.7)
-    axes[0].set_yticks([3.55, 2.35, 1.25, .15], ["Central referens", *CONDITION.values()])
-    fig.legend(handles=method_legend(("central", *METHODS)), loc="upper center", ncol=3,
-               bbox_to_anchor=(.54, 1.01))
-    save(fig, "utfall.pdf")
+def load():
+    """Check the unit of observation before any averaging."""
+    scores = pd.read_csv(RESULTS / "metrics.csv")
+    groups = pd.read_csv(RESULTS / "by_type.csv")
+    client = pd.read_csv(RESULTS / "client_scores.csv")
+    config = json.loads((RESULTS / "model_config.json").read_text())
+    scen = [tuple(s) for s in config["scenarios"]]
+    seeds = set(scores.seed)
+    expected = {(s, "central", "clean", 0) for s in seeds}
+    expected |= {(s, m, c, k) for s in seeds for c, k in scen for m in METHODS}
+    # Every run is one row per seed; duplicates would give a run extra weight.
+    if set(scores[KEY].itertuples(index=False, name=None)) != expected or scores.duplicated(KEY).any():
+        raise ValueError("metrics.csv misses complete runs or contains duplicates.")
+    if set(groups[KEY].itertuples(index=False, name=None)) != expected:
+        raise ValueError("by_type.csv describes different runs than metrics.csv.")
+    positives, negatives = scores.tp + scores.fn, scores.fp + scores.tn
+    if positives.nunique() != 1 or negatives.nunique() != 1:
+        raise ValueError("The test set composition varies between runs.")
+    observed = groups.groupby(KEY)[["n", "detected"]].sum().sort_index()
+    wanted = scores.assign(n=positives, detected=scores.tp).set_index(KEY)[["n", "detected"]].sort_index()
+    if not observed.equals(wanted):
+        raise ValueError("Per-type sums do not match the confusion matrix.")
+    for name, values in {"f1": 2 * scores.tp / (2 * scores.tp + scores.fp + scores.fn),
+                         "recall": scores.tp / positives, "fpr": scores.fp / negatives}.items():
+        if not np.allclose(scores[name], values, rtol=1e-5, atol=1e-7):
+            raise ValueError(f"Recomputation of {name} does not match.")
+    target = groups[groups.attack_type == TARGET].set_index(KEY)
+    if not np.allclose(scores.set_index(KEY).asr, 1 - target.recall.reindex(scores.set_index(KEY).index)):
+        raise ValueError("ASR does not equal 1 - recall of the targeted attack type.")
+    return scores, groups, client, config
 
 
-def learning_curves(curves):
-    """Följ utvecklingen på valideringsmängden under träningen; testdata ingår inte."""
-    fig, axes = plt.subplots(1, 3, sharex=True, sharey=True, figsize=(7, 2.55))
-    fig.subplots_adjust(left=.079, right=.982, bottom=.22, top=.76, wspace=.14)
-    for ax, cond in zip(axes, CONDITIONS):
+def summary(scores, groups):
+    """Mean, sd and range over seeds for every method, condition and k."""
+    udp = groups[groups.attack_type == "UDPFlood"].set_index(KEY).recall.rename("udp_recall").reset_index()
+    frame = scores.merge(udp, on=KEY)
+    out = frame.groupby(["method", "condition", "k"])[["f1", "recall", "fpr", "asr", "udp_recall"]].agg(
+        ["mean", "std", "min", "max"])
+    out.columns = ["_".join(c) for c in out.columns]
+    out = out.reset_index()
+    out.to_csv(RESULTS / "summary.csv", index=False)
+    return frame, out
+
+
+def method_legend():
+    return [Line2D([], [], color=COLOR[m], marker=MARKER[m], ms=4, lw=1.4,
+                   ls="--" if m == "median" else "-", label=METHOD[m]) for m in METHODS]
+
+
+def asr_figure(frame):
+    """Attack success rate against the number of attackers, one panel per condition."""
+    fig, axes = plt.subplots(1, 3, sharey=True, figsize=(7.1, 2.45))
+    fig.subplots_adjust(left=.075, right=.99, bottom=.2, top=.78, wspace=.08)
+    for ax, cond in zip(axes, ("noisy", "targeted", "alie")):
         for method in METHODS:
-            group = curves[(curves.method == method) & (curves.condition == cond)]
-            band = group.groupby("round").val_f1.agg(["mean", "min", "max"]).sort_index() * 100
-            x = band.index.to_numpy()
-            ax.fill_between(x, band["min"], band["max"], color=COLOR[method], alpha=.14, linewidth=0)
-            ax.plot(x, band["mean"], lw=1.35, color=COLOR[method],
-                    ls="-" if method == "fedavg" else "--",
-                    marker=MARKER[method], ms=2.2, markevery=max(1, len(x) // 6))
-        ax.set_title(CONDITION[cond])
-        ax.set_xlabel("Träningsrunda")
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
-        ax.set_axisbelow(True)
-        ax.grid(color="#DFE4E8", lw=.6)
-    axes[0].set_ylabel("F1 på validering (%)")
-    percent_ticks(axes[0].yaxis)
-    fig.legend(handles=method_legend(METHODS), ncol=2, loc="upper center",
-               bbox_to_anchor=(.52, 1.02))
-    save(fig, "kurvor.pdf")
+            g = frame[(frame.method == method) & (frame.condition == cond)]
+            by_k = g.groupby("k").asr.agg(["mean", "min", "max"]) * 100
+            clean = frame[(frame.method == method) & (frame.condition == "clean")].asr.mean() * 100
+            xs = np.r_[0, by_k.index.to_numpy()]
+            ax.fill_between(xs, np.r_[clean, by_k["min"]], np.r_[clean, by_k["max"]],
+                            color=COLOR[method], alpha=.13, lw=0)
+            ax.plot(xs, np.r_[clean, by_k["mean"]], color=COLOR[method], marker=MARKER[method],
+                    ms=3.2, lw=1.4, ls="--" if method == "median" else "-")
+        ax.set_title(CONDITION[cond], fontsize=8)
+        ax.set_xticks(range(5), [f"{k}\n({k * 10}%)" if k else "0" for k in range(5)])
+        ax.set_xlabel("Malicious / noisy clients")
+        ax.grid(color="#E1E5E8", lw=.6)
+    axes[0].set_ylabel(f"{TARGET} missed (ASR, %)")
+    fig.legend(handles=method_legend(), ncol=3, loc="upper center", bbox_to_anchor=(.53, 1.03))
+    save(fig, "asr.pdf")
 
 
-def attack_map(per_type):
-    """Samma klassordning och skala för alla metoder gör sällsynta klasser synliga."""
-    support = per_type.groupby("attack_type").n.first().sort_values(ascending=False)
-    matrix = (per_type.pivot(index="attack_type", columns=GROUP, values="recall_mean")
-              .reindex(index=support.index, columns=ORDER) * 100)
-    # Ett saknat testunderlag får inte förvandlas till en uppmätt nolla.
+def cost_figure(frame):
+    """Collateral damage: false alarms and overall F1 under targeted label flipping (single-column width)."""
+    fig, axes = plt.subplots(1, 2, figsize=(3.48, 1.85))
+    fig.subplots_adjust(left=.11, right=.99, bottom=.25, top=.77, wspace=.34)
+    for ax, (metric, label) in zip(axes, (("fpr", "False alarms (%)"), ("f1", "F1 for attack (%)"))):
+        for method in METHODS:
+            clean = frame[(frame.method == method) & (frame.condition == "clean")][metric].agg(["mean", "min", "max"]) * 100
+            g = frame[(frame.method == method) & (frame.condition == "targeted")]
+            by_k = g.groupby("k")[metric].agg(["mean", "min", "max"]) * 100
+            xs = np.r_[0, by_k.index.to_numpy()]
+            ax.fill_between(xs, np.r_[clean["min"], by_k["min"]], np.r_[clean["max"], by_k["max"]],
+                            color=COLOR[method], alpha=.13, lw=0)
+            ax.plot(xs, np.r_[clean["mean"], by_k["mean"]], color=COLOR[method], marker=MARKER[method],
+                    ms=2.8, lw=1.25, ls="--" if method == "median" else "-")
+        ax.set_xticks(range(5), [f"{k}" for k in range(5)], fontsize=7)
+        ax.tick_params(axis="y", labelsize=7)
+        ax.set_xlabel("Attackers ($k$)", fontsize=7.5)
+        ax.set_ylabel(label, fontsize=7.5, labelpad=2)
+        ax.grid(color="#E1E5E8", lw=.6)
+    fig.legend(handles=method_legend(), ncol=3, loc="upper center", bbox_to_anchor=(.53, 1.03), fontsize=7.2)
+    save(fig, "cost.pdf")
+
+
+def detection(client):
+    """Can attackers be told apart from honest clients with bad data?
+
+    Each client is summarised by its mean score over all rounds. Two detectors:
+    low cosine similarity with the server's clean root update (FLTrust signal)
+    and high maximum pairwise similarity to another client (FoolsGold signal,
+    exposes colluding clients that send near-identical updates).
+    AUC 0.5 = chance, 1.0 = perfect. Pooled over the five seeds.
+    """
+    per_client = client.groupby(["seed", "condition", "k", "client", "role"])[["cos_root", "max_pair_cos"]].mean().reset_index()
+    rows = []
+    for (cond, k), g in per_client.groupby(["condition", "k"]):
+        if cond not in ("targeted", "alie", "mixed"):
+            continue
+        for versus, subset in (("all other clients", g), ("noisy clients only", g[g.role.isin(["malicious", "noisy"])])):
+            if versus == "noisy clients only" and (subset.role == "noisy").sum() == 0:
+                continue
+            label = (subset.role == "malicious").to_numpy()
+            rows.append(dict(condition=cond, k=k, compared_with=versus, n_malicious=int(label.sum()),
+                             n_other=int((~label).sum()),
+                             auc_root_similarity=roc_auc_score(label, -subset.cos_root),
+                             auc_pairwise_similarity=roc_auc_score(label, subset.max_pair_cos)))
+    auc = pd.DataFrame(rows)
+    auc.to_csv(RESULTS / "detection_auc.csv", index=False)
+
+    fig, axes = plt.subplots(1, 2, figsize=(3.48, 2.35), gridspec_kw={"width_ratios": [1.05, 1]})
+    fig.subplots_adjust(left=.12, right=.99, bottom=.36, top=.90, wspace=.32)
+    # (a) distribution of the similarity with the root update, mixed run with k = 2
+    ax = axes[0]
+    g = per_client[(per_client.condition == "mixed") & (per_client.k == 2)]
+    spec = [("honest", "Honest", "#1B62A0"), ("noisy", "Noisy", "#E0A020"), ("malicious", "Malic.", "#C0392B")]
+    rng = np.random.default_rng(0)
+    for i, (role, name, col) in enumerate(spec):
+        v = g[g.role == role].cos_root.to_numpy()
+        ax.scatter(i + rng.uniform(-.17, .17, len(v)), v, s=8, color=col, alpha=.6, lw=0)
+        ax.scatter(i, v.mean(), marker="D", s=20, color=col, edgecolor="white", lw=.5, zorder=3)
+    ax.set_xticks(range(3), [s[1] for s in spec], fontsize=6.8)
+    ax.tick_params(axis="y", labelsize=6.8)
+    ax.set_ylabel("Cosine sim. to root", fontsize=7.3, labelpad=2)
+    ax.set_title("(a) 2 malic. + 2 noisy", loc="left", fontsize=7.4)
+    ax.axhline(0, color="#596B79", lw=.8)
+    ax.grid(axis="y", color="#E1E5E8", lw=.6)
+    # (b) AUC against the number of attackers
+    ax = axes[1]
+    styles = {("targeted", "auc_root_similarity"): ("#C0392B", "-", "o", "Targeted, root sim."),
+              ("targeted", "auc_pairwise_similarity"): ("#C0392B", "--", "o", "Targeted, pairwise sim."),
+              ("alie", "auc_root_similarity"): ("#8E44AD", "-", "s", "ALIE, root sim."),
+              ("alie", "auc_pairwise_similarity"): ("#8E44AD", "--", "s", "ALIE, pairwise sim.")}
+    for (cond, col), (color, ls, marker, name) in styles.items():
+        d = auc[(auc.condition == cond) & (auc.compared_with == "all other clients")].sort_values("k")
+        ax.plot(d.k, d[col], color=color, ls=ls, marker=marker, ms=3.0, lw=1.2, label=name)
+    d = auc[(auc.condition == "mixed") & (auc.compared_with == "noisy clients only")].sort_values("k")
+    ax.plot(d.k, d.auc_root_similarity, color="#2E8B57", marker="^", ms=3.0, lw=1.2,
+            label="Malic. vs noisy, root sim.")
+    ax.axhline(.5, color="#596B79", lw=.8, ls=":")
+    ax.set_ylim(-.04, 1.04)
+    ax.set_xticks([1, 2, 3, 4])
+    ax.tick_params(labelsize=6.8)
+    ax.set_xlabel("Attackers ($k$)", fontsize=7.3)
+    ax.set_title("(b) Detection AUC", loc="left", fontsize=7.4)
+    fig.legend(*ax.get_legend_handles_labels(), fontsize=6.3, loc="lower center",
+               bbox_to_anchor=(.52, -.01), ncol=2, frameon=False, handlelength=1.9, columnspacing=.9)
+    ax.grid(color="#E1E5E8", lw=.6)
+    save(fig, "detection.pdf")
+    return auc
+
+
+def attack_map(groups):
+    """Per-attack-type recall (%) across key scenarios in the report's heatmap style."""
+    support = groups.groupby("attack_type").n.first().sort_values(ascending=False)
+    mean_rec = groups.groupby(["method", "condition", "k", "attack_type"]).recall.mean() * 100
+    cols = [("central", "clean", 0)]
+    for cond, k in (("clean", 0), ("noisy", 4), ("targeted", 4), ("alie", 4)):
+        for m in METHODS:
+            cols.append((m, cond, k))
+    matrix = mean_rec.unstack("attack_type").reindex(index=cols, columns=support.index).T
     cmap = plt.get_cmap("Blues").copy()
     cmap.set_bad("#E8EBEE")
-    fig, ax = plt.subplots(figsize=(7, 1.22 + .31 * len(support)))
-    # Lämna plats för de fullständiga engelska attacknamnen i datafilen samt n.
-    fig.subplots_adjust(left=.247, right=.986, bottom=.115, top=1 - .53/fig.get_figheight())
+    fig, ax = plt.subplots(figsize=(7.1, 1.12 + .255 * len(support)))
+    fig.subplots_adjust(left=.225, right=.99, bottom=.11, top=1 - .50 / fig.get_figheight())
     ax.imshow(np.ma.masked_invalid(matrix.to_numpy()), cmap=cmap, vmin=0, vmax=100, aspect="auto")
     for r, row in enumerate(matrix.to_numpy()):
-        for c, value in enumerate(row):
-            label = decimal(value) if np.isfinite(value) else "–"
-            color = "white" if value > 65 else "#172936"
-            ax.text(c, r, label, ha="center", va="center", fontsize=8.2, color=color)
-    for boundary in (.5, 2.5, 4.5):
+        for c, val in enumerate(row):
+            txt = f"{val:.1f}" if np.isfinite(val) else "–"
+            color = "white" if val > 62 else "#172936"
+            ax.text(c, r, txt, ha="center", va="center", fontsize=7.0, color=color)
+    for boundary in (.5, 3.5, 6.5, 9.5):
         ax.axvline(boundary, color="white", lw=2)
-    ax.set_yticks(range(len(support)), [f"{t}  ({n:,})".replace(",", " ") for t, n in support.items()])
-    ax.set_xticks(range(len(ORDER)), [METHOD[m] for m, _ in ORDER])
+    ax.set_yticks(range(len(support)), [f"{t}  ({n:,})" for t, n in support.items()], fontsize=7.6)
+    short = {"central": "Central", "fedavg": "FedAvg", "median": "Median", "fltrust": "FLTrust"}
+    ax.set_xticks(range(len(cols)), [short[m] for m, _, _ in cols], fontsize=6.7)
     ax.tick_params(top=False, labeltop=True, bottom=False, labelbottom=False, length=0, pad=3)
-    for x, label in zip((0, 1.5, 3.5, 5.5), ("Referens", *CONDITION.values())):
-        ax.text(x, 1 + .29 / (fig.get_figheight() - .9), label,
-                transform=ax.get_xaxis_transform(), ha="center", fontweight="bold", fontsize=8)
+    headers = [(0, "Ref."), (2, "Clean"), (5, "Noisy (k=4)"), (8, "Targeted (k=4)"), (11, "ALIE (k=4)")]
+    for x, label in headers:
+        ax.text(x, 1 + .27 / (fig.get_figheight() - .85), label,
+                transform=ax.get_xaxis_transform(), ha="center", fontweight="bold", fontsize=7.8)
     for spine in ax.spines.values():
         spine.set_visible(False)
-    ax.set_xlabel("Andel upptäckta angrepp av respektive typ (%)", labelpad=5)
-    save(fig, "attacktyper.pdf")
+    ax.set_xlabel("Share of detected attacks of each type (%)", labelpad=4)
+    save(fig, "attack_types.pdf")
 
 
-def paired_plot(paired):
-    """Jämför metoderna parvis på samma data; ett lägre värde är önskvärt för falsklarm."""
-    fig, axes = plt.subplots(3, 1, figsize=(3.45, 4.0), sharex=True)
-    fig.subplots_adjust(left=.293, right=.965, bottom=.14, top=.932, hspace=.65)
-    limit = max(0.15, np.max(abs(paired[[key + "_diff_pp" for key in RATE]].to_numpy())) * 1.10)
-    for ax, (key, title) in zip(axes, RATE.items()):
-        for i, cond in enumerate(CONDITIONS):
-            diff = paired.loc[paired.condition == cond, key + "_diff_pp"].to_numpy()
-            # Jitter i höjdled har ingen statistisk betydelse. Det skiljer överlappande frön åt.
-            jitter = np.linspace(-.19, .19, len(diff)) if len(diff) > 1 else [0.]
-            ax.scatter(diff, i + np.asarray(jitter), s=13, color="#7793A9", zorder=3)
-            ax.scatter(np.mean(diff), i, marker="D", facecolor="#182E40",
-                       edgecolor="white", linewidth=.4, s=21, zorder=4)
-        ax.set_yticks(range(len(CONDITIONS)), CONDITION.values(), fontsize=7)
-        ax.set_title(title, loc="left", pad=1, fontsize=8)
-        ax.set_ylim(2.48, -.48)
-        ax.set_xlim(-limit, limit)
-        ax.axvline(0, color="#596B79", lw=1)
-        ax.grid(axis="x", color="#E1E5E8", lw=.6)
-        ax.tick_params(length=2)
-    axes[-1].set_xlabel("Median − FedAvg (procentenheter)", fontsize=8)
-    axes[-1].xaxis.set_major_locator(MaxNLocator(5, symmetric=True))
-    percent_ticks(axes[-1].xaxis)
-    save(fig, "parskillnader.pdf")
+def tables(frame, summ, groups):
+    """Headline table as LaTeX plus sensitivity and paired-difference tables."""
+    def cell(method, cond, k, metric, places=1):
+        r = summ[(summ.method == method) & (summ.condition == cond) & (summ.k == k)].iloc[0]
+        return f"{r[metric + '_mean'] * 100:.{places}f} $\\pm$ {r[metric + '_std'] * 100:.{places}f}"
+    cols = [("clean", 0, "f1"), ("clean", 0, "fpr"), ("noisy", 4, "asr"), ("targeted", 2, "asr"),
+            ("targeted", 4, "asr"), ("alie", 4, "asr")]
+    body = [f"{METHOD[m]} & " + " & ".join(cell(m, c, k, x) for c, k, x in cols) + r" \\" for m in METHODS]
+    tex = [
+        r"\begin{tabular}{lcc|cccc}\toprule",
+        r" & \multicolumn{2}{c|}{Clean data} & \multicolumn{4}{c}{ASR (HTTPFlood missed)}\\ ",
+        r"Method & F1 & FPR & Noisy, $k{=}4$ & Targeted, $k{=}2$ & Targeted, $k{=}4$ & ALIE, $k{=}4$\\\midrule",
+        *body,
+        r"\bottomrule",
+        r"\end{tabular}",
+    ]
+    (RESULTS / "main_table.tex").write_text("\n".join(tex) + "\n", encoding="utf-8")
 
+    rows = []
+    for z, folder in ((1, RESULTS), (2, RESULTS / "sensitivity/alie_z2"), (4, RESULTS / "sensitivity/alie_z4")):
+        if not (folder / "metrics.csv").exists():
+            continue
+        m = pd.read_csv(folder / "metrics.csv")
+        m = m[m.condition == "alie"]
+        for (method, k), g in m.groupby(["method", "k"]):
+            rows.append(dict(z=z, method=method, k=k, asr_mean=g.asr.mean(), asr_std=g.asr.std(),
+                             f1_mean=g.f1.mean(), fpr_mean=g.fpr.mean()))
+    pd.DataFrame(rows).to_csv(RESULTS / "alie_sensitivity.csv", index=False)
 
-def alert_value(scores):
-    """Räkneexempel om basfrekvens, med fasta testuppmätta villkorliga felfrekvenser.
+    # Paired difference against the clean run of the same seed and method.
+    clean = frame[frame.condition == "clean"].set_index(["seed", "method"])
+    paired = frame[frame.condition != "clean"].copy()
+    for metric in ("f1", "fpr", "asr"):
+        base = clean.loc[list(zip(paired.seed, paired.method)), metric].to_numpy()
+        paired[metric + "_vs_clean_pp"] = (paired[metric].to_numpy() - base) * 100
+    out = paired.groupby(["method", "condition", "k"])[[m + "_vs_clean_pp" for m in ("f1", "fpr", "asr")]].agg(["mean", "std"])
+    out.columns = ["_".join(c) for c in out.columns]
+    out.reset_index().to_csv(RESULTS / "paired_vs_clean.csv", index=False)
 
-    Detta är inte en skattning av trafikblandningen i ett operatörsnät.
-    För varje antagen andel angrepp, p, räknas först befogade larm och falsklarm
-    per 10 000 flöden. Deras förhållande anger hur stor andel larm som är befogade.
-    """
-    assumptions = np.unique(np.r_[np.geomspace(.001, .5, 70), [.001, .01, .1, .5]])
-    records = []
-    for row in scores.itertuples(index=False):
-        for prevalence in assumptions:
-            valid = 10000 * prevalence * row.recall
-            false = 10000 * (1 - prevalence) * row.fpr
-            fraction = valid / (valid + false) if valid + false > 0 else np.nan
-            records.append({"seed": row.seed, "method": row.method, "condition": row.condition,
-                            "assumed_prevalence": prevalence, "expected_tp_per_10000": valid,
-                            "expected_fp_per_10000": false, "projected_precision": fraction})
-    scenarios = pd.DataFrame(records)
-    scenarios.to_csv(RESULTS / "basfrekvens.csv", index=False)
-
-    fig, axes = plt.subplots(1, 3, sharex=True, sharey=True, figsize=(7, 2.58))
-    fig.subplots_adjust(left=.082, right=.982, bottom=.23, top=.755, wspace=.13)
-    for ax, cond in zip(axes, CONDITIONS):
-        for method in METHODS:
-            group = scenarios[(scenarios.method == method) & (scenarios.condition == cond)]
-            band = group.groupby("assumed_prevalence").projected_precision.agg(["min", "max", "mean"]) * 100
-            # Medel av frövisa beräkningar: kvoten av medelvärden kan bli annorlunda.
-            xx = band.index.to_numpy() * 100
-            ax.fill_between(xx, band["min"], band["max"], color=COLOR[method], alpha=.14, lw=0)
-            ax.plot(xx, band["mean"], color=COLOR[method], lw=1.4, marker=MARKER[method],
-                    ms=2.6, markevery=12, ls="-" if method == "fedavg" else "--")
-        ax.set_xscale("log")
-        ax.set_ylim(-2, 102)
-        ax.set_title(CONDITION[cond])
-        ax.set_xticks([.1, 1, 10, 50], ["0,1", "1", "10", "50"])
-        ax.set_yticks([0, 25, 50, 75, 100])
-        ax.minorticks_off()
-        ax.set_xlabel("Antagen andel angrepp (%)")
-        ax.grid(color="#DFE4E8", lw=.6)
-    axes[0].set_ylabel("Befogade larm (%)")
-    fig.legend(handles=method_legend(METHODS), ncol=2, loc="upper center", bbox_to_anchor=(.52, 1.02))
-    save(fig, "larmvarde.pdf")
+    per_type = groups.groupby(["method", "condition", "k", "attack_type"]).recall.mean().reset_index()
+    per_type.to_csv(RESULTS / "recall_per_type_mean.csv", index=False)
 
 
 def main():
     style()
     FIGURES.mkdir(parents=True, exist_ok=True)
-    scores, curves, groups = load()
-    paired, per_type = tables(scores, groups)
-    outcome(scores)
-    learning_curves(curves)
-    attack_map(per_type)
-    paired_plot(paired)
-    alert_value(scores)
-    print(f"Sammanställde {len(scores)} körningar och sparade fem resultatfigurer.")
+    scores, groups, client, config = load()
+    frame, summ = summary(scores, groups)
+    asr_figure(frame)
+    cost_figure(frame)
+    attack_map(groups)
+    auc = detection(client)
+    tables(frame, summ, groups)
+    print(f"Summarised {len(scores)} runs and saved four result figures.")
+    print(auc.round(3).to_string(index=False))
 
 
 if __name__ == "__main__":

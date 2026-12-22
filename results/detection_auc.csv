@@ -1,0 +1,15 @@
+condition,k,compared_with,n_malicious,n_other,auc_root_similarity,auc_pairwise_similarity
+alie,1,all other clients,5,45,0.76,0.47111111111111115
+alie,2,all other clients,10,40,0.855,1.0
+alie,3,all other clients,15,35,0.7657142857142857,1.0
+alie,4,all other clients,20,30,0.8,1.0
+mixed,1,all other clients,5,45,1.0,0.11111111111111116
+mixed,1,noisy clients only,5,5,1.0,1.0
+mixed,2,all other clients,10,40,0.985,0.11000000000000001
+mixed,2,noisy clients only,10,10,0.9400000000000001,0.19
+mixed,3,all other clients,15,35,0.9904761904761905,0.7104761904761905
+mixed,3,noisy clients only,15,15,0.9777777777777779,0.6666666666666666
+targeted,1,all other clients,5,45,1.0,0.0
+targeted,2,all other clients,10,40,1.0,0.0
+targeted,3,all other clients,15,35,1.0,0.6666666666666665
+targeted,4,all other clients,20,30,1.0,0.5833333333333333

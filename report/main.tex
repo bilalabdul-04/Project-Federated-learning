@@ -1,0 +1,162 @@
+\documentclass[journal]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,booktabs,graphicx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\urlstyle{same}
+\graphicspath{{../figures/}}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{8pt plus 2pt minus 2pt}
+
+\begin{document}
+\title{Can a Federated Intrusion Detector Be Poisoned?\\Targeted Label Flipping, Stealthy Model Poisoning and Trust-Based Defense on 5G-NIDD}
+\author{Subhi Alloush and Bilal Abdul}
+\maketitle
+
+\begin{abstract}
+A federated intrusion detector is trained on local traffic from several participants without sharing raw data, which means the server must trust updates it cannot inspect. We study what happens when some participants are malicious. On the 5G-NIDD dataset we simulate ten clients with data from base station~1 and test on base station~2. A malicious client relabels all HTTPFlood flows as benign (targeted label flipping), or sends a model update crafted to hide inside the spread of honest updates (a stealthy ``A Little Is Enough'' style attack). We compare FedAvg, coordinate-wise median and FLTrust, a trust-based rule that uses a small clean dataset on the server. With four of ten clients malicious, targeted label flipping made FedAvg miss on average 11.4\,\% of HTTPFlood flows (0.2\,\% without attack), compared with 1.4\,\% for the median and 0.1\,\% for FLTrust. The same number of random label errors only raised FedAvg's miss rate to 0.9\,\%, so the damage comes from the targeting and not from the number of errors. A defense-aware attacker did not break the median in our setting (at most 2.2\,\% missed). Finally, the similarity between a client's update and the server's clean update separated malicious clients from honest clients with noisy labels with an AUC between 0.94 and 1.00. All results use five paired seeds and a small model, so they describe this simulation and not a deployed network.
+\end{abstract}
+\begin{IEEEkeywords}
+federated learning, intrusion detection, 5G-NIDD, data poisoning, robust aggregation, FLTrust
+\end{IEEEkeywords}
+
+\section{Introduction}
+An intrusion detector trained on traffic from several networks can learn from attacks that a single operator never sees. Federated learning makes this possible by sharing model updates instead of raw traffic \cite{mcmahan2017}. The price is that the server has to combine updates from participants it cannot verify. A bad update can come from a measurement mistake, but it can also come from a deliberate poisoning attempt to make the detector blind to a specific attack \cite{nist2025}.
+
+An earlier version of this project compared FedAvg with the coordinate-wise median under two \emph{accidental} label problems that touched only 458 of 80\,000 training flows. It found no meaningful difference between the methods (about 42.2\,\% F1 for both). That setup contained no attacker, so it could not say anything about poisoning. This version keeps the same data, model and clean baselines and adds the missing part: deliberate attackers, a defense-aware attacker, a modern defense and a way to detect malicious clients. We ask three questions.
+\begin{enumerate}
+ \item[\textbf{RQ1}] How much worse is \emph{targeted} label flipping than the same number of random label errors?
+ \item[\textbf{RQ2}] Which aggregation rule (FedAvg, median, FLTrust) protects best, what does it cost on clean data, and does an attacker who knows the defense break the median?
+ \item[\textbf{RQ3}] Can malicious clients be told apart from honest clients that simply have bad data?
+\end{enumerate}
+
+\section{Related Work}
+Arvidsson et al.\ studied intrusion detection on NSL-KDD with models trained centrally and in a federated way, both offline and on a data stream \cite{arvidsson2024}. They showed that models make different trade-offs between missed intrusions and false alarms and asked for more research on how updates should be combined when client data differ. We keep their idea of a central reference model, local simulation and shared metrics, but use a binary model on 5G flows.
+
+Siriwardhana et al.\ studied deliberate poisoning in hierarchical federated learning, including on 5G-NIDD, and proposed the defense SHIELD \cite{shield2025}. Their setting has 250 clients and several classes, so we cannot compare numbers directly. Our study is a much smaller, flat, binary setting where the effect of each part can be isolated.
+
+Coordinate-wise median and trimmed mean are standard robust aggregation rules \cite{yin2018}. Their weakness is that an attacker who knows the rule can send values that stay inside the range of honest values. Baruch et al.\ showed this with the attack ``A Little Is Enough'' (ALIE), which moves each coordinate a small number of standard deviations from the honest mean \cite{baruch2019}. Fang et al.\ optimised local model poisoning directly against robust rules \cite{fang2020}. FLTrust \cite{cao2021} takes a different route: the server keeps a small clean root dataset, computes its own update and weights each client by the cosine similarity with that update. FoolsGold \cite{fung2020} instead looks at similarity \emph{between} clients, because colluding clients tend to send similar updates.
+
+\section{Data and Experimental Design}
+\subsection{Two base stations in the same test network}
+The 5G-NIDD dataset contains normal traffic and eight attack types recorded in a 5G test network in Oulu \cite{nidddata,nidd2025}. Each row of \texttt{Combined.csv} is a traffic flow. We verified with SHA-256 that our local file equals the official archive. The file has 1\,215\,890 rows: the first 728\,316 come from base station~1 and the remaining 487\,574 from base station~2.
+
+Resets of the export index and of the field \texttt{Offset} divide the data into ten recording parts per station. For each part on station~1 we split the rows into 20 blocks and used blocks 3, 8, 13 and 18 for validation, with a buffer of up to 128 neighbouring rows on each side (7\,232 rows removed). All of station~2 is held out for the final test. Fixed samples without replacement were drawn according to Table~\ref{tab:data}. The test is therefore performed on a different base station in the same test network, while the validation data come from the same recordings as the training data.
+
+\begin{table}[!t]\centering
+\caption{Data after sampling. Each row is a traffic flow.}\label{tab:data}
+\begin{tabular}{lrrrr}\toprule
+Part & Station & Benign & Attack & Total\\\midrule
+Train & 1 & 45\,392 & 34\,608 & 80\,000\\
+Validation & 1 & 10\,711 & 9\,289 & 20\,000\\
+Test & 2 & 8\,656 & 51\,344 & 60\,000\\\bottomrule
+\end{tabular}\end{table}
+
+We used 16 numeric flow features and the protocol (seven observed categories plus one for others), giving 24 model inputs. Labels, attack types, tool names, indices and file positions were never inputs. Features were transformed with $\log(1+x)$ and standardised using training statistics, with the same scaling for all clients.
+
+The 80\,000 training rows are split over ten simulated clients with different probabilities of benign and attack flows, so that the share of attacks per client varies between 20.5 and 69.4\,\% (Fig.~\ref{fig:clients}). The clients are simulated splits, while the base stations are the real measurement points. The training set contains 8\,347 HTTPFlood flows, which are the target of the attack below. We chose HTTPFlood because the clean model detects almost all of it (99.8\,\%), so any drop is clearly caused by the attack. UDPFlood is not suitable because the baseline already misses all of it.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=.93\linewidth]{client_distribution.pdf}
+\caption{The ten simulated clients on station~1. Bar height is the number of training flows and colour shows the split between benign and attack.}\label{fig:clients}
+\end{figure}
+
+\subsection{Model and training budget}
+The model is a binary neural network with one hidden layer of 16 ReLU units and a logistic output; a flow raises an alarm when the probability exceeds 0.5. Gradients of the binary cross-entropy are written directly in NumPy so that exactly the same code trains the central and the local models. Each run has 12 rounds, learning rate 0.04 and mini-batches of at most 128 rows. The budget is about 32\,768 sampled flows per round, proportional to client size. All clients take part in every round. The central reference model is trained on exactly the same sampled rows.
+
+\subsection{Three aggregation rules}
+Let $w_k$ be the local model of client $k$, $n_k$ its number of training rows, $n=\sum_k n_k$, $w$ the current global model and $\Delta_k=w_k-w$ the update. The server computes
+\begin{align}
+ w^{\mathrm{avg}} &= \sum_{k=1}^{10} (n_k/n)\, w_k, \\
+ w^{\mathrm{med}}_j &= \operatorname{median}_{k}\, w_{kj}, \\
+ w^{\mathrm{FLT}} &= w + \frac{\sum_k \mathrm{TS}_k\,(\|\Delta_0\|/\|\Delta_k\|)\,\Delta_k}{\sum_k \mathrm{TS}_k},
+\end{align}
+where $\mathrm{TS}_k=\max\bigl(0,\Delta_k\cdot\Delta_0/(\|\Delta_k\|\|\Delta_0\|)\bigr)$. FedAvg weights clients by data size \cite{mcmahan2017}. With ten clients the median is the mean of the fifth and sixth sorted value. In FLTrust \cite{cao2021}, $\Delta_0$ is the server's own update, trained for three passes on a root dataset of 1\,000 clean flows. The root data are drawn from the validation part of station~1 (never from the test data) and removed from the validation curves for \emph{all} methods. Each client update is rescaled to the length of $\Delta_0$ and clients pointing away from $\Delta_0$ get zero weight. The assumption that the server owns a small trusted dataset is the price of this defense.
+
+\subsection{Threat model and scenarios}
+Malicious clients are always the same fixed clients (a random but fixed order), so ``$k=2$'' means the same two clients in every condition and every seed. We use $k\in\{1,2,3,4\}$, i.e.\ 10--40\,\% of the clients (Table~\ref{tab:cond}).
+
+\begin{table}[!t]\centering
+\caption{Scenarios. $k$ clients are affected.}\label{tab:cond}
+\small
+\begin{tabular}{p{1.5cm}p{6.4cm}}\toprule
+Condition & What happens\\\midrule
+Clean & Nobody misbehaves.\\
+Noisy & $k$ honest clients have random label errors: attack flows relabelled as benign, \emph{same number} of errors as in the targeted case but chosen at random among all attack types. Control for RQ1.\\
+Targeted & $k$ malicious clients relabel \emph{every} HTTPFlood flow as benign. Between 438 ($k=1$) and 3\,141 flows ($k=4$) are changed, i.e.\ up to 3.9\,\% of the training rows and 37.6\,\% of all HTTPFlood training flows.\\
+ALIE & $k$ colluding clients first train on the poisoned labels. They see the honest updates and send $\mu+z\sigma\cdot\mathrm{sign}(\bar\Delta_{\mathrm{mal}}-\mu)$ per coordinate, where $\mu,\sigma$ are the honest mean and standard deviation and $z=1$. This stays inside the range of honest values but points toward the poison \cite{baruch2019}.\\
+Mixed & $k$ targeted attackers and $k$ other clients with random errors in the same run (used for RQ3), $k\le3$.\\\bottomrule
+\end{tabular}\end{table}
+
+\subsection{Metrics and repetitions}
+The main metric is the \emph{attack success rate} (ASR): the share of the 7\,895 HTTPFlood flows on station~2 that are classified as benign. This equals $1-$recall for that type. We also report F1, recall and false-positive rate (FPR) on the 60\,000 test flows, with alarm as the positive class. To detect attackers we record for every client and round the cosine similarity with the server's root update (FLTrust signal) and the largest cosine similarity with any other client (FoolsGold signal \cite{fung2020}). Detection is evaluated with ROC AUC on per-client means over the rounds, pooled over seeds.
+
+Each configuration ran with five seeds (11, 29, 47, 71, 97). Within a seed all methods share the same starting weights and the same sample in every round, while the data split, the client split and the choice of malicious clients are fixed across seeds. In total there are 245 runs. Validation and test labels are never modified. Values are mean $\pm$ standard deviation over the five seeds. With five seeds we do not report significance tests.
+
+\section{Results}
+\subsection{Clean baseline and reproduction}
+On clean data the central model reached 46.0\,\% F1, FedAvg 42.2\,\% and the median 42.2\,\%, which are the same numbers as in the earlier version of the project, so the extended pipeline reproduces the original results exactly. FLTrust gave 58.8\,\% F1, but with a very large spread ($\pm16.9$). The reason is UDPFlood, which makes up 67.8\,\% of the test attacks: FedAvg and the median detect none of it, while FLTrust detected 0, 5, 6, 49 and 49\,\% of it in the five seeds. The F1 gain of FLTrust is therefore a matter of whether a part of UDPFlood happened to be learned in a seed (2 of 5 seeds), not a stable improvement. FLTrust also produced more false alarms on clean data (7.6\,\% against 5.8--6.1\,\%).
+
+\begin{table*}[!t]\centering
+\caption{Mean $\pm$ standard deviation (\%) over five seeds. ASR is the share of HTTPFlood flows that are missed (lower is better). Without any attack the ASR is $0.2\pm0.2$ for all methods.}\label{tab:main}
+\input{../results/main_table.tex}
+\end{table*}
+
+\subsection{RQ1: targeted flipping versus random errors}
+Figure~\ref{fig:asr} (middle) shows that targeted label flipping makes FedAvg miss more and more HTTPFlood as attackers are added: from 0.2\,\% without attack to $2.3\pm2.2$\,\% with two attackers and $11.4\pm9.2$\,\% with four (Table~\ref{tab:main}). The seeds differ substantially (with four attackers between 2.7 and 22.6\,\%), but in every seed the miss rate is higher than without attack. The control with the same number of random errors (left) raised the miss rate only to $0.9\pm0.9$\,\%. The number of wrong labels is therefore not what matters; it is that they are aimed at one attack type.
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=\linewidth]{asr.pdf}
+\caption{Share of HTTPFlood flows that are missed on the test station as a function of the number of malicious or noisy clients. Lines show the mean and shaded areas the range over five seeds.}\label{fig:asr}
+\end{figure*}
+
+\subsection{RQ2: defenses, cost and a defense-aware attacker}
+The median reduced the damage clearly (1.4\,\% at $k=4$) but did not remove it, while FLTrust stayed at the no-attack level (0.1\,\%, Table~\ref{tab:main}). Under ALIE with $z=1$ the median was slightly worse than under plain label flipping for $k=2,3$ and $k=4$ (up to $1.6\pm1.2$\,\%), but the stealthy attacker did \emph{not} break it. Against FedAvg the ALIE attacker was weaker than plain flipping, because it is restricted to the range of honest values. We tested stronger attackers ($z=2$ and $z=4$) as a sensitivity check: the median's miss rate rose only to 2.2\,\% (the same for $z=2$ and $4$, because the median only depends on the rank of the values), FedAvg's to 5.7\,\% for $z=4$ and $k=4$, and FLTrust stayed at 0.2\,\%. The value $z=1$ was the default in our design, and the other values are reported only as a sensitivity analysis. We note that this attacker uses a fixed, simple rule and is not optimised against each defense as in \cite{fang2020}, so these results are a lower bound on what an adaptive attacker can do.
+
+\begin{figure}[!t]
+\centering\includegraphics[width=.94\linewidth]{cost.pdf}
+\caption{False alarms and F1 under targeted label flipping. FLTrust's F1 spread comes from whether part of UDPFlood is detected in a seed.}\label{fig:cost}
+\end{figure}
+
+\paragraph*{Side effects and per-type recall}
+Figure~\ref{fig:cost} shows that FedAvg \emph{lowers} its false-alarm rate when more clients flip labels, from 6.1 to $3.0\pm0.6$\,\% at $k=4$, while F1 falls by $4.0\pm2.0$ percentage points (paired against the clean run of the same seed). The poisoned detector raises fewer alarms and also misses more attacks. A monitor that only watches the alarm rate would therefore see an improvement while the detector becomes blinder for HTTPFlood. The median changed F1 by $-1.3\pm2.3$ points at $k=4$. Figure~\ref{fig:types} breaks recall down across all eight attack types on station~2. Under targeted flipping ($k=4$), FedAvg's recall drops not only on HTTPFlood (99.8 to 88.6\,\%) but also on TCP-based neighbours such as SlowrateDoS (99.5 to 94.2\,\%) and TCPConnectScan (40.4 to 0.7\,\%). Interestingly, even though ALIE ($z=1, k=4$) barely dents the median on high-confidence HTTPFlood (98.4\,\% recall), it causes collateral drops on smaller TCP classes under the median (SYNFlood from 79.9 to 40.0\,\%, SYNScan from 40.0 to 20.0\,\%, TCPConnectScan from 40.2 to 20.3\,\%), whereas FLTrust preserves them (79.9, 99.7 and 60.0\,\%).
+
+\begin{figure*}[!t]
+\centering\includegraphics[width=.96\linewidth]{attack_types.pdf}
+\caption{Mean recall (\%) per attack type on station~2 across five paired seeds. Numbers in parentheses are the test flow counts for each attack type.}\label{fig:types}
+\end{figure*}
+
+\subsection{RQ3: telling attackers from bad data}
+Figure~\ref{fig:det}(a) shows the mean cosine similarity of each client's update with the server's clean update when two attackers and two noisy clients take part. Honest clients averaged 0.39, clients with noisy labels 0.13 and malicious clients $-0.10$. The attackers' updates point away from the clean direction, whereas label noise only weakens the alignment. Used as a detector, a low similarity separated targeted attackers from all other clients with AUC 1.00 for all $k$, and separated attackers from the noisy clients alone with AUC 1.00, 0.94 and 0.98 for $k=1,2,3$ (Fig.~\ref{fig:det}b).
+
+\begin{figure}[!t]
+\centering\includegraphics[width=.96\linewidth]{detection.pdf}
+\caption{(a) Mean update similarity per client (dots, 5 seeds) with means (diamonds). (b) Detection AUC against the number of malicious clients; 0.5 is chance. An AUC near 0 means the score points in the wrong direction for that attack.}\label{fig:det}
+\end{figure}
+
+The stealthy ALIE attackers were harder to detect with this signal (AUC 0.76--0.86, with mean similarity 0.20 against 0.38 for honest clients). They were, however, exposed by the second signal: since they all send the same crafted update, their maximum pairwise similarity is 1.0, which gave AUC 1.00 for $k\ge2$ (with one attacker there is nobody to collude with, AUC 0.47). For targeted label flipping the pairwise signal is not useful (AUC 0.00--0.67), because poisoned updates differ from each other. The two signals are therefore complementary: similarity to a clean reference finds poisoned updates, and similarity between clients finds colluding ones.
+
+\section{Discussion}
+\subsection{Limitations}
+This is a small simulation. There are ten clients, one hidden layer with 16 units, 12 rounds and five seeds that vary initial weights and sampling but are not independent measurements of different networks. The client split, the choice of malicious clients, the target attack type (HTTPFlood), the root data size and $z$ were fixed, so we cannot say how the results change with another target or other clients. Both base stations come from the same test network. The standard deviations are large for FedAvg under attack, and with five seeds we only describe the size of effects.
+
+Three points need extra care. First, FLTrust's high F1 on clean data is caused by UDPFlood detection in 2 of 5 seeds and should not be read as a better detector. Second, FLTrust assumes the server has trusted, labelled, representative data; here it comes from the same base station as the training data, which is probably more favourable than in practice. Third, the detection AUC is calculated from scores in FLTrust runs, without a chosen alarm threshold, and uses all rounds; a real system would need a threshold and would react round by round. The ALIE attacker also sees all honest updates, which is a strong assumption, but a weak implementation of the idea, so the model-poisoning results are only a lower bound.
+
+\subsection{Practical meaning and operational drift}
+For an operator the main message is that \emph{where} the wrong labels are matters more than how many there are. A client that only wants one attack to go unnoticed can do it with 3.9\,\% poisoned training rows, without changing overall accuracy much, and an average rule such as FedAvg will not notice. Robust rules or a trust-based rule limit this damage, at a cost: the median reduces the information in each round and FLTrust needs a clean dataset and showed slightly more false alarms in our clean runs.
+
+In live operation, analyst workload depends on the real attack prevalence $p$, recall $r$ and false-positive rate $f$:
+\begin{equation}
+ P(\mathrm{attack}\mid\mathrm{alarm})=\frac{pr}{pr+(1-p)f}.
+\end{equation}
+As an illustration, if $p=1$\,\% of 10\,000 flows are attacks and our clean rates carried over, FedAvg and the median would trigger about 27 true alarms against roughly 604 and 574 false alarms, while FLTrust's higher recall (43.9\,\%) and false-alarm rate (7.6\,\%) would yield about 44 true alarms against 752 false alarms. Continuous monitoring of traffic drift and update distributions during both training and operation, as highlighted for mobile telecom networks by Teppo \cite{teppo2024}, is therefore needed alongside robust aggregation. Finally, there is a tension with privacy: robust filtering and trust scoring require the server to inspect individual updates, which cryptographic secure aggregation is designed to hide. This conflict is not tested here but must be considered when such defenses are deployed.
+
+\section{Conclusion}
+In a simulated federated 5G intrusion detector, targeted label flipping by up to four of ten clients caused FedAvg to miss on average 11.4\,\% of HTTPFlood flows, against 0.9\,\% for the same number of random label errors. The coordinate-wise median reduced this to 1.4\,\% and was not broken by our defense-aware ALIE attacker (at most 2.2\,\%), and FLTrust kept it at the no-attack level of 0.1--0.2\,\% at the price of needing trusted server data and a slightly higher false-alarm rate. The similarity between a client's update and a clean server update separated malicious clients from clients with noisy labels (AUC 0.94--1.00), and similarity between clients exposed colluding attackers. Before drawing general conclusions the experiments should be repeated with more seeds, other target attacks, non-IID client splits, adaptive attackers and data from independent networks.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}
